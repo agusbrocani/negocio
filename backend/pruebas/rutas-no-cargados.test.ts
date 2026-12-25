@@ -86,8 +86,33 @@ describe('crear el artículo', () => {
     expect(r.datos).toEqual({ mensaje: 'Ítem regularizado' });
     const nuevo = await unaFila('SELECT id, stock FROM articulos WHERE nombre = $1', ['Manija de bronce']);
     expect(nuevo.stock).toBe(4);
-    expect(await renglon(id)).toMatchObject({ articulo_id: nuevo.id, costo: 3000, regularizacion: 'Se creó el artículo' });
+    expect(await renglon(id)).toMatchObject({ articulo_id: nuevo.id, stock_articulo_id: nuevo.id, costo: 3000, regularizacion: 'Se creó el artículo' });
     expect(await ultimoCambio()).toMatchObject({ descripcion: 'Creó Manija de bronce a partir de "manija de bronce"' });
+  });
+
+  it('no mueve el stock al crearlo, pero si después se anula la venta, el stock vuelve', async () => {
+    const admin = await comoAdmin();
+    const id = await vendidoSinCargar('picaporte doble balancín', 2);
+    await admin.post(`/no-cargados/${id}/crear`, {
+      nombre: 'Picaporte doble balancín',
+      tipo: 'Producto',
+      codigo: `P-${Date.now()}`,
+      codigo_barras: null,
+      boton: false,
+      costo: 2000,
+      ganancia: 100,
+      precio: 4000,
+      stock: 5,
+      minimo: 0,
+      descuenta_de_id: null,
+      proveedores: [],
+    });
+    const nuevo = await unaFila<{ id: number }>('SELECT id FROM articulos WHERE nombre = $1', ['Picaporte doble balancín']);
+    expect((await unaFila('SELECT stock FROM articulos WHERE id = $1', [nuevo.id])).stock).toBe(5);
+
+    const { venta_id } = await renglon(id);
+    expect((await admin.post(`/ventas/${venta_id}/anular`, { motivo: 'Se equivocó de artículo' })).status).toBe(200);
+    expect((await unaFila('SELECT stock FROM articulos WHERE id = $1', [nuevo.id])).stock).toBe(7);
   });
 
   it('valida el artículo', async () => {

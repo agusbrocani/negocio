@@ -54,7 +54,8 @@ rutasNoCargados.post('/:id/vincular', async (req, res) => {
   res.json({ mensaje: 'Ítem regularizado' });
 });
 
-// Crea el artículo con el stock que queda hoy (ya descontado lo vendido) y le vincula el ítem.
+// Crea el artículo con el stock que queda hoy (ya descontado lo vendido) y le vincula el ítem. El stock no se mueve
+// ahora, pero queda anotado de qué artículo sale: si después se anula la venta, el stock vuelve.
 rutasNoCargados.post('/:id/crear', async (req, res) => {
   const id = idParam(req.params.id);
   const yo = quien(req);
@@ -63,10 +64,11 @@ rutasNoCargados.post('/:id/crear', async (req, res) => {
     const it = await itemPendiente(c, id);
     const articuloId = await guardarArticulo(c, yo, null, d);
     const costo = await costoDeVenta(c, articuloId);
+    const stockId = await articuloDeStock(c, articuloId);
     await c.query(
-      `UPDATE venta_items SET articulo_id = $2, costo = $3, regularizado_en = now(), regularizado_por = $4,
+      `UPDATE venta_items SET articulo_id = $2, costo = $3, stock_articulo_id = $4, regularizado_en = now(), regularizado_por = $5,
               regularizacion = 'Se creó el artículo' WHERE id = $1`,
-      [id, articuloId, costo, yo.id],
+      [id, articuloId, costo, stockId, yo.id],
     );
     await anotar(c, yo.id, { tipo: 'Ítems no cargados', descripcion: `Creó ${d.nombre} a partir de "${it.descripcion}"`, entidad: 'venta', entidadId: it.venta_id });
   });
