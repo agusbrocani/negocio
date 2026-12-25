@@ -1,0 +1,17 @@
+{
+  "attribution": { "commit": "", "pr": "", "sessionUrl": false },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/frenar_marcas_de_ia.py"]
+          }
+        ]
+      }
+    ]
+  }
+}

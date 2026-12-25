@@ -111,6 +111,8 @@ frontend/                   web en React, compilada con Vite y servida con nginx
   src/paginas/              una pantalla por archivo
   pruebas/                  pruebas de la web
 e2e/                        pruebas de punta a punta con Playwright
+docs/commits.md             cómo se nombran los commits
+.claude/                    skills y hook para trabajar con Claude Code
 ```
 
 - **db**: PostgreSQL. Sólo se puede conectar desde el servidor, en el puerto 5433, por ejemplo con pgAdmin o DBeaver.

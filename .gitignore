@@ -7,4 +7,4 @@ capturas/
 cobertura/
 e2e/informe/
 e2e/resultados/
-.claude/
+.claude/settings.local.json
