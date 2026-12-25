@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api, mensajeDe, useDatos } from '../api';
 import { useAvisar } from '../avisos';
 import { BuscadorArticulos } from '../componentes/BuscadorArticulos';
-import { AvisoError, Cargando, Confirmar, ErrorCarga } from '../componentes/comunes';
+import { AvisoError, Cargando, Confirmar, ErrorCarga, useDemorado } from '../componentes/comunes';
 import { copiarTexto, leerEntero, plata } from '../formato';
 import { useSesion } from '../sesion';
 import type { Faltante, OrdenDetalle, Proveedor } from '../tipos';
@@ -15,7 +15,6 @@ interface Fila {
   stock: number | null;
   minimo: number | null;
   ya: number | null;
-  costo: number | null;
   pedir: string;
 }
 
@@ -37,6 +36,7 @@ export function OrdenEditar() {
   const [cancelando, setCancelando] = useState(false);
   // Llegaron los faltantes del proveedor elegido y no había ninguno. Se borra al cambiar de proveedor.
   const [sinFaltantes, setSinFaltantes] = useState(false);
+  const [estimado, setEstimado] = useState({ total: 0, sin_costo: false });
 
   const activos = (proveedores.datos ?? []).filter((p) => p.activo);
 
@@ -53,7 +53,6 @@ export function OrdenEditar() {
       stock: f.stock,
       minimo: f.minimo,
       ya: f.ya_pedido,
-      costo: f.costo,
       pedir: String(f.sugerida),
     }));
     // Lo que se agregó a mano mientras llegaban los faltantes no se pierde: si también falta, queda una sola fila
@@ -78,7 +77,6 @@ export function OrdenEditar() {
         stock: i.stock,
         minimo: i.minimo,
         ya: i.recibida,
-        costo: i.costo,
         pedir: String(i.pedida),
       })),
     );
@@ -87,8 +85,28 @@ export function OrdenEditar() {
   const cantidades = filas.map((f) => leerEntero(f.pedir));
   const invalida = cantidades.some((n) => n === null || n < 0);
   const pedidas = filas.map((f, i) => ({ ...f, n: cantidades[i] ?? 0 })).filter((f) => f.n > 0);
-  const total = pedidas.reduce((t, f) => t + f.n * (f.costo ?? 0), 0);
-  const sinCosto = pedidas.some((f) => f.costo === null);
+
+  // El total estimado lo calcula la API (también para lo agregado a mano): el Vendedor no recibe el costo de cada
+  // artículo. Se pide un momento después del último cambio de cantidades.
+  const pedido = useDemorado(JSON.stringify(pedidas.map((f) => ({ articulo_id: f.articulo_id, cantidad: f.n }))));
+  useEffect(() => {
+    const items: { articulo_id: number; cantidad: number }[] = JSON.parse(pedido);
+    if (!items.length) {
+      setEstimado({ total: 0, sin_costo: false });
+      return;
+    }
+    let vigente = true;
+    api.post<{ total: number; sin_costo: boolean }>('/ordenes/total-estimado', { items }).then(
+      (r) => {
+        if (vigente) setEstimado(r);
+      },
+      // Si no se pudo calcular, queda el último total: es sólo una estimación.
+      () => undefined,
+    );
+    return () => {
+      vigente = false;
+    };
+  }, [pedido]);
   const textoPedido = `Hola, te paso un pedido de ${negocio}:\n` + pedidas.map((f) => `${f.codigo || f.nombre} × ${f.n}`).join('\n');
 
   async function guardar() {
@@ -246,7 +264,6 @@ export function OrdenEditar() {
                   stock: a.stock,
                   minimo: a.minimo,
                   ya: null,
-                  costo: a.costo ?? null,
                   pedir: '1',
                 },
               ]);
@@ -277,8 +294,8 @@ export function OrdenEditar() {
           </div>
           <pre className="pedido-texto">{textoPedido}</pre>
           <p>
-            <strong>Total estimado {plata(total)}</strong>
-            {sinCosto && <span className="nota"> · sin contar los artículos que no tienen costo cargado</span>}
+            <strong>Total estimado {plata(estimado.total)}</strong>
+            {estimado.sin_costo && <span className="nota"> · sin contar los artículos que no tienen costo cargado</span>}
           </p>
         </div>
       )}

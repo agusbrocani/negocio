@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { OrdenEditar } from '../../src/paginas/OrdenEditar';
-import { apiFalsa, enEspera, type Manejador } from '../ayuda/api-falsa';
+import { apiFalsa, enEspera, type Manejador, type PedidoFalso, type RespuestaFalsa } from '../ayuda/api-falsa';
 import { articulo, faltante, itemOrden, ordenDetalle, proveedor } from '../ayuda/datos-articulos';
 import { renderizarPagina, ubicacion } from '../ayuda/renderizar';
 
@@ -13,6 +13,23 @@ const PROVEEDORES = [
 const YALE = faltante({ articulo_id: 10, nombre: 'Llave Yale', codigo: 'LS-10', stock: 1, minimo: 5, ya_pedido: 2, costo: 1000, sugerida: 7 });
 const CANDADO = faltante({ articulo_id: 11, nombre: 'Candado 40', codigo: '', stock: 0, minimo: 2, ya_pedido: 0, costo: null, sugerida: 4 });
 const CERRADURA = faltante({ articulo_id: 12, nombre: 'Cerradura Prive', codigo: 'CN-1', stock: 0, minimo: 1, ya_pedido: 0, costo: 15000, sugerida: 2 });
+
+// El total estimado lo calcula la API con el costo de cada artículo (la pantalla no recibe los costos). Acá se
+// simula con una tabla: en una orden nueva el candado no tiene costo; en la orden 7 se pidió a $3.000.
+const totalCon =
+  (costos: Record<number, number | null>) =>
+  (p: PedidoFalso): RespuestaFalsa => {
+    const { items } = p.cuerpo as { items: { articulo_id: number; cantidad: number }[] };
+    return {
+      datos: {
+        total: items.reduce((t, i) => t + i.cantidad * (costos[i.articulo_id] ?? 0), 0),
+        sin_costo: items.some((i) => costos[i.articulo_id] == null),
+      },
+    };
+  };
+const TOTAL_NUEVA = totalCon({ 10: 1000, 11: null, 12: 15000, 20: 800, 21: 500, 22: null });
+const TOTAL_ORDEN_7 = totalCon({ 10: 1000, 11: 3000 });
+const itemsDelTotal = () => (apiFalsa.ultima('POST /ordenes/total-estimado').cuerpo as { items: unknown[] }).items;
 
 // jsdom no tiene document.execCommand: se simula el portapapeles y se guarda lo que se copió.
 let copiar: Mock<(comando: string) => boolean>;
@@ -36,6 +53,7 @@ function nueva(api: Record<string, Manejador> = {}) {
       'GET /proveedores': { datos: PROVEEDORES },
       'GET /ordenes/faltantes?proveedor_id=1': { datos: [YALE, CANDADO] },
       'GET /ordenes/faltantes?proveedor_id=2': { datos: [CERRADURA] },
+      'POST /ordenes/total-estimado': TOTAL_NUEVA,
       ...api,
     },
   });
@@ -57,6 +75,7 @@ function editar(api: Record<string, Manejador> = {}) {
           ],
         }),
       },
+      'POST /ordenes/total-estimado': TOTAL_ORDEN_7,
       ...api,
     },
   });
@@ -120,7 +139,11 @@ describe('Nueva orden de compra', () => {
       ['Candado 40', '—', '0', '2', '0', '4', 'Quitar'],
     ]);
     expect(textoPedido()).toBe('Hola, te paso un pedido de Cerrajería Oscar:\nLS-10 × 7\nCandado 40 × 4');
-    expect(pedido()).toHaveTextContent('Total estimado $7.000 · sin contar los artículos que no tienen costo cargado');
+    await waitFor(() => expect(pedido()).toHaveTextContent('Total estimado $7.000 · sin contar los artículos que no tienen costo cargado'));
+    expect(itemsDelTotal()).toEqual([
+      { articulo_id: 10, cantidad: 7 },
+      { articulo_id: 11, cantidad: 4 },
+    ]);
   });
 
   it('cuando al proveedor no le falta nada, lo avisa y no muestra pedido', async () => {
@@ -142,7 +165,7 @@ describe('Nueva orden de compra', () => {
     expect(await screen.findByLabelText('Cantidad a pedir de Cerradura Prive')).toHaveValue('2');
     expect(screen.queryByLabelText('Cantidad a pedir de Llave Yale')).not.toBeInTheDocument();
     expect(textoPedido()).toBe('Hola, te paso un pedido de Cerrajería Oscar:\nCN-1 × 2');
-    expect(pedido()).toHaveTextContent('Total estimado $30.000');
+    await waitFor(() => expect(pedido()).toHaveTextContent('Total estimado $30.000'));
     expect(pedido()).not.toHaveTextContent('sin contar');
   });
 
@@ -254,16 +277,48 @@ describe('Nueva orden de compra', () => {
     });
   });
 
+  it('si no puede calcular el total, deja el último que calculó', async () => {
+    const { persona } = nueva();
+    await screen.findByLabelText('Cantidad a pedir de Llave Yale');
+    await waitFor(() => expect(pedido()).toHaveTextContent('Total estimado $7.000'));
+
+    apiFalsa.usar({ 'POST /ordenes/total-estimado': { status: 500, datos: { error: 'No se pudo leer la base de datos.' } } });
+    await cambiarCantidad(persona, 'Llave Yale', '3');
+    await waitFor(() => expect(apiFalsa.llamadasA('POST /ordenes/total-estimado')).toHaveLength(2));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+
+    expect(pedido()).toHaveTextContent('Total estimado $7.000');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('si el pedido cambia mientras calcula el total, el total viejo no pisa al nuevo', async () => {
+    const primero = enEspera({ datos: { total: 99999, sin_costo: false } });
+    let llamadas = 0;
+    const { persona } = nueva({ 'POST /ordenes/total-estimado': (p) => (++llamadas === 1 ? primero.manejador() : TOTAL_NUEVA(p)) });
+    await screen.findByLabelText('Cantidad a pedir de Llave Yale');
+    await waitFor(() => expect(llamadas).toBe(1));
+
+    await cambiarCantidad(persona, 'Llave Yale', '3');
+    await waitFor(() => expect(pedido()).toHaveTextContent('Total estimado $3.000'));
+    primero.soltar();
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+
+    expect(pedido()).toHaveTextContent('Total estimado $3.000');
+  });
+
   it('al cambiar las cantidades o quitar artículos se actualizan el pedido y el total', async () => {
     const { persona } = nueva();
     await screen.findByLabelText('Cantidad a pedir de Llave Yale');
     await cambiarCantidad(persona, 'Llave Yale', '3');
     expect(textoPedido()).toBe('Hola, te paso un pedido de Cerrajería Oscar:\nLS-10 × 3\nCandado 40 × 4');
-    expect(pedido()).toHaveTextContent('Total estimado $3.000');
+    await waitFor(() => expect(pedido()).toHaveTextContent('Total estimado $3.000 · sin contar'));
 
     await cambiarCantidad(persona, 'Candado 40', '0');
     expect(textoPedido()).toBe('Hola, te paso un pedido de Cerrajería Oscar:\nLS-10 × 3');
-    expect(pedido()).not.toHaveTextContent('sin contar');
+    // Lo que va en cero no se manda a calcular.
+    await waitFor(() => expect(pedido()).not.toHaveTextContent('sin contar'));
+    expect(pedido()).toHaveTextContent('Total estimado $3.000');
+    expect(itemsDelTotal()).toEqual([{ articulo_id: 10, cantidad: 3 }]);
 
     await persona.click(within(screen.getAllByRole('row')[1]!).getByRole('button', { name: 'Quitar' }));
     expect(screen.queryByLabelText('Cantidad a pedir de Llave Yale')).not.toBeInTheDocument();
@@ -399,7 +454,8 @@ describe('Nueva orden de compra', () => {
         ['Llave Acytra', 'A1', '4', '—', '—', '1', 'Quitar'],
       ]);
       expect(textoPedido()).toBe('Hola, te paso un pedido de Cerrajería Oscar:\nLS-10 × 7\nLS-20 × 1\nLlave sin código × 1\nA1 × 1');
-      expect(pedido()).toHaveTextContent('Total estimado $8.300 · sin contar los artículos que no tienen costo cargado');
+      // Lo agregado a mano también entra en el total.
+      await waitFor(() => expect(pedido()).toHaveTextContent('Total estimado $8.300 · sin contar los artículos que no tienen costo cargado'));
     });
   });
 
@@ -459,7 +515,7 @@ describe('Modificar orden de compra', () => {
       ['Llave Yale', 'LS-10', '5', '5', '4', '10', 'Quitar'],
       ['Candado 40', 'LS-11', '0', '2', '0', '2', 'Quitar'],
     ]);
-    expect(pedido()).toHaveTextContent('Total estimado $16.000');
+    await waitFor(() => expect(pedido()).toHaveTextContent('Total estimado $16.000'));
     expect(apiFalsa.llamadasA('GET /proveedores')).toHaveLength(0);
     expect(apiFalsa.llamadasA('GET /ordenes/faltantes')).toHaveLength(0);
   });

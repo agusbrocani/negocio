@@ -77,6 +77,19 @@ const esquemaItems = z
   )
   .max(500);
 
+// Total estimado de lo que se va a pedir, con el costo actual de cada artículo (el que se guarda en la orden).
+// Lo calcula la API para que el Vendedor vea el total, también de lo agregado a mano, sin recibir cada costo.
+rutasOrdenes.post('/total-estimado', async (req, res) => {
+  const pedidos = leer(z.object({ items: esquemaItems }), req.body).items.filter((i) => i.cantidad > 0);
+  const r = await uno(
+    pool,
+    `SELECT COALESCE(SUM(a.costo * x.cantidad), 0) AS total, COALESCE(bool_or(a.costo IS NULL), FALSE) AS sin_costo
+       FROM unnest($1::int[], $2::int[]) AS x (articulo_id, cantidad) JOIN articulos a ON a.id = x.articulo_id`,
+    [pedidos.map((i) => i.articulo_id), pedidos.map((i) => i.cantidad)],
+  );
+  res.json({ total: r!.total, sin_costo: r!.sin_costo });
+});
+
 async function cargarItem(c: pg.PoolClient, proveedorId: number, articuloId: number) {
   const a = await uno(
     c,

@@ -72,6 +72,33 @@ describe('GET /ordenes/:id', () => {
   });
 });
 
+describe('POST /ordenes/total-estimado', () => {
+  const pedir = async (items: [string, number][]) =>
+    (await comoVendedor()).post('/ordenes/total-estimado', {
+      items: await Promise.all(items.map(async ([codigo, cantidad]) => ({ articulo_id: await idArticulo(codigo), cantidad }))),
+    });
+
+  it('calcula el total con el costo de cada artículo, también de lo agregado a mano, y sólo devuelve el total', async () => {
+    const r = await pedir([['203', 2], ['202', 3]]);
+    expect(r.status).toBe(200);
+    expect(r.datos).toEqual({ total: 2 * 4750 + 3 * 7500, sin_costo: false });
+  });
+
+  it('avisa si hay artículos sin costo cargado, y no cuenta los que van en cero', async () => {
+    await sql("UPDATE articulos SET costo = NULL WHERE codigo = '301'");
+    expect((await pedir([['202', 1], ['301', 2]])).datos).toEqual({ total: 7500, sin_costo: true });
+    expect((await pedir([['202', 1], ['301', 0]])).datos).toEqual({ total: 7500, sin_costo: false });
+    await sql("UPDATE articulos SET costo = 9000 WHERE codigo = '301'");
+  });
+
+  it('sin artículos el total es cero, y las cantidades se validan', async () => {
+    expect((await pedir([])).datos).toEqual({ total: 0, sin_costo: false });
+    const mal = await pedir([['202', -1]]);
+    expect(mal.status).toBe(400);
+    expect(mal.datos.error).toBe('Las cantidades no pueden ser negativas.');
+  });
+});
+
 describe('POST /ordenes', () => {
   it('crea la orden con el código del proveedor y el costo de ese momento; sin código de proveedor usa el propio', async () => {
     const { id } = await ordenNueva([
