@@ -55,7 +55,7 @@ Chain of Responsibility, Command, Interpreter, Iterator, Mediator, Memento, Obse
 
 ## State
 
-- **Cómo queda:** una clase abstracta de estado con las operaciones que cambian, y una subclase por estado. El objeto tiene uno actual y le delega.
+- **Cómo queda:** una clase abstracta de estado con las operaciones que cambian, y una subclase por estado. El objeto tiene uno actual y le delega. La base rechaza cada operación, cada subclase redefine sólo las que acepta, y devuelve el estado que sigue para que el objeto lo guarde. Si varios estados comparten operaciones, una abstracta intermedia los agrupa.
 - **GRASP:** Polimorfismo y Alta Cohesión.
 - **Cuesta:** una clase por estado, y el recorrido entre estados queda repartido.
 - **No:** si el estado sólo se consulta o tiene pocas reglas. Alcanza con una enumeración.
