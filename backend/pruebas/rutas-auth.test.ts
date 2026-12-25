@@ -120,7 +120,7 @@ describe('POST /auth/login', () => {
     await sql('UPDATE usuarios SET activo = FALSE WHERE mail = $1', [mail]);
     const r = await cliente().post('/auth/login', { mail, clave: CLAVE });
     expect(r.status).toBe(403);
-    expect(r.datos.error).toBe('Tu cuenta está dada de baja. Hablá con un administrador.');
+    expect(r.datos.error).toBe('Tu cuenta está dada de baja. Consultá a un administrador.');
   });
 
   it('cada inicio de sesión queda en el Registro de Cambios, con la fecha y quién entró', async () => {

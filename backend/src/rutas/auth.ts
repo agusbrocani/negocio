@@ -53,7 +53,7 @@ rutasAuth.post('/login', async (req, res) => {
     sumarIntento(ip);
     throw falla(401, 'El mail o la contraseña no son correctos.');
   }
-  if (!u.activo) throw falla(403, 'Tu cuenta está dada de baja. Hablá con un administrador.');
+  if (!u.activo) throw falla(403, 'Tu cuenta está dada de baja. Consultá a un administrador.');
   if (!u.rol) throw falla(403, 'Tu cuenta todavía no tiene un rol. Pedile a un administrador que te lo asigne.');
   intentos.delete(ip);
   // Cada inicio de sesión queda en el Registro de Cambios, con la fecha y quién entró.

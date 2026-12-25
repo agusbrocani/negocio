@@ -59,7 +59,7 @@ test.describe('Usuarios', () => {
 
     const sinEntrar = await request.post('/api/auth/login', { data: { mail, clave } });
     expect(sinEntrar.status()).toBe(403);
-    expect((await sinEntrar.json()).error).toBe('Tu cuenta está dada de baja. Hablá con un administrador.');
+    expect((await sinEntrar.json()).error).toBe('Tu cuenta está dada de baja. Consultá a un administrador.');
 
     await f.getByRole('button', { name: 'Reactivar' }).click();
     await expect(aviso(page, 'Usuario reactivado')).toBeVisible();
