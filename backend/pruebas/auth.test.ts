@@ -78,9 +78,9 @@ describe('cerrarSesion', () => {
 });
 
 describe('cargarUsuario', () => {
-  const correr = async (req: Request) => {
+  const correr = async (req: Request, res = respuesta()) => {
     const next = vi.fn() as unknown as NextFunction;
-    await cargarUsuario(req, respuesta(), next);
+    await cargarUsuario(req, res, next);
     expect(next).toHaveBeenCalledWith();
     return req;
   };
@@ -91,6 +91,41 @@ describe('cargarUsuario', () => {
     const req = await correr(pedido({ cookies: { sesion: token } }));
     expect(req.usuario).toEqual({ id, nombre: 'Oscar', mail: ADMIN, rol: 'Administrador' });
     expect(req.tokenSesion).toBe(token);
+  });
+
+  const vence = async (token: string) =>
+    (await sql<{ v: string }>('SELECT expira_en::text AS v FROM sesiones WHERE token_hash = $1', [hashToken(token)]))[0]!.v;
+
+  it('mientras se usa, renueva el vencimiento de la sesión y de la cookie para que no se cierre sola', async () => {
+    const token = await sesionDe(await idUsuario(ADMIN));
+    // Como si hubieran pasado 28 días desde que entró: le quedan 2.
+    await sql("UPDATE sesiones SET expira_en = now() + interval '2 days' WHERE token_hash = $1", [hashToken(token)]);
+    const res = respuesta();
+
+    const req = await correr(pedido({ cookies: { sesion: token } }), res);
+
+    expect(req.usuario?.mail).toBe(ADMIN);
+    const [s] = await sql("SELECT expira_en > now() + interval '29 days 23 hours' AS renovada FROM sesiones WHERE token_hash = $1", [hashToken(token)]);
+    expect(s).toEqual({ renovada: true });
+    expect(res.cookie).toHaveBeenCalledWith('sesion', token, { httpOnly: true, sameSite: 'lax', secure: false, maxAge: 30 * 86_400_000, path: '/' });
+  });
+
+  it('si la renovó hace menos de una hora no la vuelve a renovar', async () => {
+    const token = await sesionDe(await idUsuario(ADMIN));
+    await sql("UPDATE sesiones SET expira_en = now() + interval '30 days' - interval '59 minutes' WHERE token_hash = $1", [hashToken(token)]);
+    const antes = await vence(token);
+    const res = respuesta();
+
+    const req = await correr(pedido({ cookies: { sesion: token } }), res);
+
+    expect(req.usuario?.mail).toBe(ADMIN);
+    expect(await vence(token)).toBe(antes);
+    expect(res.cookie).not.toHaveBeenCalled();
+
+    // Pasada la hora, sí.
+    await sql("UPDATE sesiones SET expira_en = now() + interval '30 days' - interval '61 minutes' WHERE token_hash = $1", [hashToken(token)]);
+    await correr(pedido({ cookies: { sesion: token } }), res);
+    expect(res.cookie).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -108,7 +143,11 @@ describe('cargarUsuario', () => {
     const admin = await idUsuario(ADMIN);
     const vencida = await sesionDe(admin);
     await sql("UPDATE sesiones SET expira_en = now() - interval '1 minute' WHERE token_hash = $1", [hashToken(vencida)]);
-    expect((await correr(pedido({ cookies: { sesion: vencida } }))).usuario).toBeUndefined();
+    const res = respuesta();
+    expect((await correr(pedido({ cookies: { sesion: vencida } }), res)).usuario).toBeUndefined();
+    // Una sesión vencida no se renueva.
+    expect(res.cookie).not.toHaveBeenCalled();
+    expect((await sql("SELECT 1 FROM sesiones WHERE token_hash = $1 AND expira_en < now()", [hashToken(vencida)])).length).toBe(1);
 
     const sinRol = await sesionDe(await idUsuario(SIN_ROL));
     expect((await correr(pedido({ cookies: { sesion: sinRol } }))).usuario).toBeUndefined();

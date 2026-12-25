@@ -50,6 +50,25 @@ describe('GET /auth/yo', () => {
     const r = await admin.get('/auth/yo');
     expect(r.datos.usuario).toEqual({ id: expect.any(Number), nombre: 'Oscar', mail: ADMIN, rol: 'Administrador' });
   });
+
+  it('mientras se usa, la sesión se renueva y no se cierra sola', async () => {
+    await sql('DELETE FROM sesiones WHERE usuario_id = $1', [await idUsuario(VENDEDOR)]);
+    const c = cliente();
+    await c.entrar(VENDEDOR);
+    // Como si le quedara un día: al usarla, el vencimiento vuelve a ser de 30 días.
+    await sql("UPDATE sesiones SET expira_en = now() + interval '1 day' WHERE usuario_id = $1", [await idUsuario(VENDEDOR)]);
+
+    const r = await c.get('/auth/yo');
+
+    expect(r.datos.usuario.mail).toBe(VENDEDOR);
+    expect(r.headers.get('set-cookie')).toMatch(/^sesion=[\w-]+; Max-Age=2592000; Path=\/; Expires=.+; HttpOnly; SameSite=Lax$/);
+    const s = await unaFila("SELECT bool_and(expira_en > now() + interval '29 days') AS renovadas FROM sesiones WHERE usuario_id = $1", [
+      await idUsuario(VENDEDOR),
+    ]);
+    expect(s).toEqual({ renovadas: true });
+    // Recién renovada, no vuelve a mandar la cookie en cada pedido.
+    expect((await c.get('/auth/yo')).headers.get('set-cookie')).toBeNull();
+  });
 });
 
 describe('POST /auth/login', () => {

@@ -114,7 +114,7 @@ e2e/                        pruebas de punta a punta con Playwright
 ```
 
 - **db**: PostgreSQL. Sólo se puede conectar desde el servidor, en el puerto 5433, por ejemplo con pgAdmin o DBeaver.
-- **api**: la lógica y las reglas. Valida todo lo que llega, guarda quién hizo cada cambio y maneja las sesiones con una cookie que dura 30 días.
+- **api**: la lógica y las reglas. Valida todo lo que llega, guarda quién hizo cada cambio y maneja las sesiones con una cookie que vence a los 30 días sin usarse: mientras se usa, se renueva.
 - **web**: nginx sirve la app y pasa `/api` a la API. Es el único servicio que se ve desde la red.
 - **correo**: el buzón de prueba (Mailpit).
 
@@ -165,7 +165,7 @@ Hay tres tipos. Todas usan un entorno aparte (`docker-compose.pruebas.yml`), con
 
 | Qué prueban | Dónde | Con qué | Cantidad |
 |---|---|---|---|
-| La API: cada ruta, regla y error, contra una base PostgreSQL de verdad | `backend/pruebas/` | Vitest | 345 |
+| La API: cada ruta, regla y error, contra una base PostgreSQL de verdad | `backend/pruebas/` | Vitest | 348 |
 | La web: cada pantalla y componente, con la API simulada | `frontend/pruebas/` | Vitest, Testing Library y jsdom | 695 |
 | La app entera, de punta a punta, en Chromium, Firefox y WebKit (el motor de Safari) | `e2e/pruebas/` | Playwright | 75 en cada navegador (225 en total) |
 
