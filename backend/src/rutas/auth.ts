@@ -56,7 +56,11 @@ rutasAuth.post('/login', async (req, res) => {
   if (!u.activo) throw falla(403, 'Tu cuenta está dada de baja. Hablá con un administrador.');
   if (!u.rol) throw falla(403, 'Tu cuenta todavía no tiene un rol. Pedile a un administrador que te lo asigne.');
   intentos.delete(ip);
-  await crearSesion(res, u.id);
+  // Cada inicio de sesión queda en el Registro de Cambios, con la fecha y quién entró.
+  await tx(async (c) => {
+    await anotar(c, u.id, { tipo: 'Inicios de sesión', descripcion: 'Inició sesión', entidad: 'usuario', entidadId: u.id });
+    await crearSesion(c, res, u.id);
+  });
   res.json({ usuario: publico(u) });
 });
 

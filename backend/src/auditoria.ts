@@ -13,6 +13,7 @@ export const TIPOS_CAMBIO = [
   'Roles',
   'Usuarios',
   'Contraseñas',
+  'Inicios de sesión',
 ] as const;
 export type TipoCambio = (typeof TIPOS_CAMBIO)[number];
 

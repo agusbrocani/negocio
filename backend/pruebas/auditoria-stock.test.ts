@@ -26,7 +26,8 @@ describe('anotar', () => {
 
   it('los tipos de cambio son los que se filtran en el Registro de Cambios', () => {
     expect(TIPOS_CAMBIO).toContain('Ventas anuladas');
-    expect(TIPOS_CAMBIO).toHaveLength(11);
+    expect(TIPOS_CAMBIO).toContain('Inicios de sesión');
+    expect(TIPOS_CAMBIO).toHaveLength(12);
   });
 });
 

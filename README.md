@@ -165,9 +165,9 @@ Hay tres tipos. Todas usan un entorno aparte (`docker-compose.pruebas.yml`), con
 
 | Qué prueban | Dónde | Con qué | Cantidad |
 |---|---|---|---|
-| La API: cada ruta, regla y error, contra una base PostgreSQL de verdad | `backend/pruebas/` | Vitest | 342 |
+| La API: cada ruta, regla y error, contra una base PostgreSQL de verdad | `backend/pruebas/` | Vitest | 345 |
 | La web: cada pantalla y componente, con la API simulada | `frontend/pruebas/` | Vitest, Testing Library y jsdom | 695 |
-| La app entera, de punta a punta, en Chromium, Firefox y WebKit (el motor de Safari) | `e2e/pruebas/` | Playwright | 74 en cada navegador (222 en total) |
+| La app entera, de punta a punta, en Chromium, Firefox y WebKit (el motor de Safari) | `e2e/pruebas/` | Playwright | 75 en cada navegador (225 en total) |
 
 Las pruebas de la API y de la web exigen el 100% de cobertura en sentencias, ramas, funciones y líneas: si algo queda sin probar, fallan aunque todas pasen. El código que nunca se puede ejecutar se saca, en lugar de marcarlo para que la cobertura no lo cuente.
 

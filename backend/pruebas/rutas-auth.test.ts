@@ -6,6 +6,7 @@ import {
   cliente,
   comoAdmin,
   fallarAlEscribir,
+  idUsuario,
   SIN_ROL,
   sql,
   ultimoCambio,
@@ -103,6 +104,49 @@ describe('POST /auth/login', () => {
     expect(r.datos.error).toBe('Tu cuenta está dada de baja. Hablá con un administrador.');
   });
 
+  it('cada inicio de sesión queda en el Registro de Cambios, con la fecha y quién entró', async () => {
+    const vendedor = await idUsuario(VENDEDOR);
+    expect((await cliente().post('/auth/login', { mail: VENDEDOR, clave: CLAVE })).status).toBe(200);
+
+    const cambio = await ultimoCambio();
+    expect(cambio).toMatchObject({ usuario_id: vendedor, tipo: 'Inicios de sesión', descripcion: 'Inició sesión', entidad: 'usuario', entidad_id: vendedor });
+    expect(Math.abs(Date.now() - new Date(cambio.fecha as string).getTime())).toBeLessThan(60_000);
+
+    // En el Registro de Cambios se puede filtrar por ese tipo y se ve quién entró.
+    const admin = await comoAdmin();
+    const filtros = await admin.get('/registro/filtros');
+    expect(filtros.datos.tipos).toContain('Inicios de sesión');
+    const r = await admin.get(`/registro?tipo=${encodeURIComponent('Inicios de sesión')}`);
+    expect(r.datos.slice(0, 2)).toMatchObject([
+      { tipo: 'Inicios de sesión', descripcion: 'Inició sesión', quien: 'Oscar' },
+      { tipo: 'Inicios de sesión', descripcion: 'Inició sesión', quien: 'Vendedor de ejemplo' },
+    ]);
+  });
+
+  it('los intentos que no entran no quedan como inicios de sesión', async () => {
+    const antes = (await ultimoCambio()).id;
+    expect((await cliente('10.0.2.1').post('/auth/login', { mail: VENDEDOR, clave: 'otra-clave' })).status).toBe(401);
+    expect((await cliente('10.0.2.1').post('/auth/login', { mail: SIN_ROL, clave: CLAVE })).status).toBe(403);
+    expect((await ultimoCambio()).id).toBe(antes);
+  });
+
+  it('si no se puede anotar el inicio de sesión, no queda la sesión abierta', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const vendedor = await idUsuario(VENDEDOR);
+    await sql('DELETE FROM sesiones WHERE usuario_id = $1', [vendedor]);
+    const quitar = await fallarAlEscribir('registro', '23514');
+    try {
+      const c = cliente();
+      const r = await c.post('/auth/login', { mail: VENDEDOR, clave: CLAVE });
+      expect(r.status).toBe(500);
+      expect(r.headers.get('set-cookie')).toBeNull();
+      expect((await c.get('/auth/yo')).datos.usuario).toBeNull();
+      expect(await sql('SELECT 1 FROM sesiones WHERE usuario_id = $1', [vendedor])).toHaveLength(0);
+    } finally {
+      await quitar();
+    }
+  });
+
   it('después de 10 intentos fallidos desde una computadora la frena 15 minutos, sin afectar a las demás', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
@@ -177,8 +221,8 @@ describe('POST /auth/registro', () => {
       const d = datos({ nombre: 'Primera' });
       const r = await cliente().post('/auth/registro', d);
       expect(r.datos.mensaje).toBe('Cuenta creada. Como es la primera, quedó como Administrador y ya podés entrar.');
-      expect((await cliente().post('/auth/login', { mail: d.mail, clave: d.clave })).status).toBe(200);
       expect(await ultimoCambio()).toMatchObject({ despues: 'Administrador' });
+      expect((await cliente().post('/auth/login', { mail: d.mail, clave: d.clave })).status).toBe(200);
     } finally {
       await sql("UPDATE usuarios SET activo = TRUE, rol = CASE WHEN nombre = 'Primera' THEN 'Vendedor' ELSE rol END WHERE rol = 'Administrador' OR nombre = 'Primera'");
     }
@@ -283,10 +327,10 @@ describe('recuperar la contraseña', () => {
     const { token } = await pedirEnlace(mail);
     const r = await cliente().post('/auth/nueva-clave', { token, clave: 'nueva-clave-1', clave2: 'nueva-clave-1' });
     expect(r.datos).toEqual({ mensaje: 'Contraseña guardada. Ya podés iniciar sesión.' });
+    expect(await ultimoCambio()).toMatchObject({ tipo: 'Contraseñas', descripcion: 'Creó una contraseña nueva con el enlace del mail' });
     expect((await sesionVieja.get('/auth/yo')).datos.usuario).toBeNull();
     expect((await cliente().post('/auth/login', { mail, clave: CLAVE })).status).toBe(401);
     expect((await cliente().post('/auth/login', { mail, clave: 'nueva-clave-1' })).status).toBe(200);
-    expect(await ultimoCambio()).toMatchObject({ tipo: 'Contraseñas', descripcion: 'Creó una contraseña nueva con el enlace del mail' });
 
     expect((await cliente().get(`/auth/recuperar/${token}`)).datos).toEqual({ valido: false });
     const otraVez = await cliente().post('/auth/nueva-clave', { token, clave: 'nueva-clave-2', clave2: 'nueva-clave-2' });
@@ -327,10 +371,10 @@ describe('POST /auth/cambiar-clave', () => {
     await otraPc.entrar(mail);
     const r = await aca.post('/auth/cambiar-clave', { actual: CLAVE, nueva: 'clave-nueva-9', nueva2: 'clave-nueva-9' });
     expect(r.datos).toEqual({ mensaje: 'Contraseña guardada' });
+    expect(await ultimoCambio()).toMatchObject({ tipo: 'Contraseñas', descripcion: 'Cambió su contraseña' });
     expect((await aca.get('/auth/yo')).datos.usuario.mail).toBe(mail);
     expect((await otraPc.get('/auth/yo')).datos.usuario).toBeNull();
     expect((await cliente().post('/auth/login', { mail, clave: 'clave-nueva-9' })).status).toBe(200);
-    expect(await ultimoCambio()).toMatchObject({ tipo: 'Contraseñas', descripcion: 'Cambió su contraseña' });
   });
 
   it('valida las tres contraseñas', async () => {

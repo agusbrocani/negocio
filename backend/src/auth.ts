@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { config } from './config.js';
-import { pool, uno } from './db.js';
+import { pool, uno, type Cliente } from './db.js';
 import { falla } from './util.js';
 
 export type Rol = 'Administrador' | 'Vendedor';
@@ -27,9 +27,9 @@ const COOKIE = 'sesion';
 export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 export const tokenNuevo = () => randomBytes(32).toString('base64url');
 
-export async function crearSesion(res: Response, usuarioId: number): Promise<void> {
+export async function crearSesion(db: Cliente, res: Response, usuarioId: number): Promise<void> {
   const token = tokenNuevo();
-  await pool.query(
+  await db.query(
     'INSERT INTO sesiones (token_hash, usuario_id, expira_en) VALUES ($1, $2, now() + make_interval(days => $3))',
     [hashToken(token), usuarioId, config.diasSesion],
   );

@@ -12,6 +12,7 @@ import {
   tokenNuevo,
   type UsuarioSesion,
 } from '../src/auth.js';
+import { pool } from '../src/db.js';
 import { ADMIN, idUsuario, sql, SIN_ROL } from './ayuda/api.js';
 
 const admin: UsuarioSesion = { id: 1, nombre: 'Oscar', mail: ADMIN, rol: 'Administrador' };
@@ -29,7 +30,7 @@ function respuesta() {
 // Abre una sesión de verdad y devuelve el token que quedaría en la cookie.
 async function sesionDe(usuarioId: number): Promise<string> {
   const res = respuesta();
-  await crearSesion(res, usuarioId);
+  await crearSesion(pool, res, usuarioId);
   return res.cookie.mock.calls[0]![1] as string;
 }
 
@@ -49,7 +50,7 @@ describe('crearSesion', () => {
   it('guarda la sesión por 30 días y deja la cookie sólo para el servidor', async () => {
     const id = await idUsuario(ADMIN);
     const res = respuesta();
-    await crearSesion(res, id);
+    await crearSesion(pool, res, id);
     const [nombre, token, opciones] = res.cookie.mock.calls[0]!;
     expect(nombre).toBe('sesion');
     expect(opciones).toEqual({ httpOnly: true, sameSite: 'lax', secure: false, maxAge: 30 * 86_400_000, path: '/' });

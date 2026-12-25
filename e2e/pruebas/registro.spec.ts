@@ -48,6 +48,18 @@ test.describe('Registro de Cambios', () => {
     await expect(fila(page, delAdmin)).toHaveCount(0);
   });
 
+  test('anota cada inicio de sesión, con la fecha y quién entró', async ({ page }) => {
+    await entrar(page, ADMIN.mail);
+    await page.goto('/registro');
+    await esperarCarga(page);
+    await page.getByLabel(/^Qué/).selectOption('Inicios de sesión');
+    await page.getByLabel(/^Quién/).selectOption({ label: ADMIN.nombre });
+
+    // Quedan sólo los inicios de sesión (además de la fila de títulos).
+    await expect(page.getByRole('row').filter({ hasNotText: 'Inició sesión' })).toHaveCount(1);
+    await expect(fila(page, 'Inició sesión').first().getByRole('cell')).toHaveText([/^Hoy, \d\d:\d\d$/, ADMIN.nombre, 'Inició sesión', '', '']);
+  });
+
   test('sin cambios en las fechas elegidas lo dice', async ({ page }) => {
     await entrar(page, ADMIN.mail);
     await page.goto('/registro');
