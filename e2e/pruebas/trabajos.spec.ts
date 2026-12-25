@@ -130,6 +130,12 @@ test.describe('Trabajos', () => {
     // El resto, dividido entre dos medios.
     await page.getByRole('button', { name: 'Dividir pago' }).click();
     await page.getByLabel('Transferencia').fill('1000');
+    // Pasando a Tarjeta con el teclado propone lo que falta, seleccionado: lo que se escribe lo reemplaza.
+    await page.keyboard.press('Tab');
+    await expect(page.getByLabel('Tarjeta')).toBeFocused();
+    await expect(page.getByLabel('Tarjeta')).toHaveValue('5000');
+    await page.keyboard.type('4000');
+    await expect(page.getByText('Falta $1.000')).toBeVisible();
     await page.getByLabel('Tarjeta').fill('5000');
     await page.getByRole('button', { name: 'Cobrar', exact: true }).click();
     await expect(aviso(page, 'Pago registrado: $6.000 · Transferencia y Tarjeta. Saldo: $0')).toBeVisible();

@@ -530,6 +530,10 @@ describe('Registrar Venta', () => {
       await persona.click(panel().getByRole('button', { name: 'Dividir pago' }));
       await persona.type(panel().getByLabelText('Efectivo'), '5000');
       expect(panel().getByText('Falta $4.500')).toBeInTheDocument();
+      // Al elegir Transferencia se propone lo que falta.
+      await persona.click(panel().getByLabelText('Transferencia'));
+      expect(panel().getByLabelText('Transferencia')).toHaveValue('4500');
+      await persona.clear(panel().getByLabelText('Transferencia'));
       await persona.type(panel().getByLabelText('Transferencia'), '5000');
       expect(panel().getByText('Sobra $500')).toBeInTheDocument();
       expect(panel().getByRole('button', { name: 'Cobrar' })).toBeDisabled();

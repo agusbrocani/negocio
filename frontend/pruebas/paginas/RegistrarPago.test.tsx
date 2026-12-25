@@ -181,7 +181,9 @@ describe('Registrar Pago', () => {
 
     await persona.click(boton('Dividir pago'));
     await persona.type(screen.getByLabelText('Efectivo'), '6000');
-    await persona.type(screen.getByLabelText('Tarjeta'), '4000');
+    // Al elegir Tarjeta se propone lo que falta del monto a cobrar.
+    await persona.click(screen.getByLabelText('Tarjeta'));
+    expect(screen.getByLabelText('Tarjeta')).toHaveValue('4000');
     expect(screen.getByText('Completo')).toBeInTheDocument();
     // Si se baja el monto a cobrar, el reparto ya no cierra.
     await persona.clear(monto());

@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { leerNumero, plata, redondear2 } from '../formato';
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { leerNumero, numeroATexto, plata, redondear2 } from '../formato';
 import { MEDIOS, type Medio, type Pago } from '../tipos';
 
 interface Props {
@@ -15,6 +16,8 @@ const vacios = (): Record<Medio, string> => ({ Efectivo: '', Transferencia: '', 
 export function Cobro({ total, alCobrar, deshabilitado, textoDividido = 'Cobrar' }: Props) {
   const [dividir, setDividir] = useState(false);
   const [montos, setMontos] = useState(vacios);
+  // Medio al que se le acaba de proponer el monto y todavía no se tocó.
+  const recienPropuesto = useRef<Medio | null>(null);
   const sinTotal = deshabilitado || total <= 0;
 
   if (!dividir) {
@@ -68,6 +71,26 @@ export function Cobro({ total, alCobrar, deshabilitado, textoDividido = 'Cobrar'
             inputMode="decimal"
             value={montos[m]}
             placeholder="$0"
+            onFocus={(e) => {
+              // Con un monto ya cargado, al pasar a otro medio vacío se propone lo que falta. Queda seleccionado:
+              // si se escribe otro monto, reemplaza al propuesto. Se carga en el momento para poder seleccionarlo.
+              if (montos[m].trim() === '' && !invalido && pagos.length > 0 && diferencia > 0.009) {
+                flushSync(() => setMontos({ ...montos, [m]: numeroATexto(diferencia) }));
+                e.currentTarget.select();
+                recienPropuesto.current = m;
+              }
+            }}
+            onMouseUp={(e) => {
+              // Al entrar con el mouse, el clic deja el cursor y deshace la selección: se vuelve a seleccionar, una sola vez.
+              if (recienPropuesto.current === m) {
+                e.preventDefault();
+                e.currentTarget.select();
+              }
+              recienPropuesto.current = null;
+            }}
+            onKeyDown={() => {
+              recienPropuesto.current = null;
+            }}
             onChange={(e) => setMontos({ ...montos, [m]: e.target.value })}
           />
         </label>

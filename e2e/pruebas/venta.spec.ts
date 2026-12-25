@@ -171,7 +171,12 @@ test.describe('Registrar Venta', () => {
 
     await panel.getByLabel('Efectivo').fill('2000');
     await expect(panel.getByText('Falta $3.000')).toBeVisible();
-    await panel.getByLabel('Tarjeta').fill('4000');
+    // Al elegir Tarjeta con el mouse propone lo que falta, seleccionado: lo que se escribe lo reemplaza.
+    await panel.getByLabel('Tarjeta').click();
+    await expect(panel.getByLabel('Tarjeta')).toHaveValue('3000');
+    await expect(panel.getByText('Completo')).toBeVisible();
+    await page.keyboard.type('4000');
+    await expect(panel.getByLabel('Tarjeta')).toHaveValue('4000');
     await expect(panel.getByText('Sobra $1.000')).toBeVisible();
     await expect(cobrar).toBeDisabled();
     await panel.getByLabel('Tarjeta').fill('abc');

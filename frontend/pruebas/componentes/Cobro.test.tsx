@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,7 @@ function armar(props: Partial<ComponentProps<typeof Cobro>> = {}) {
 const boton = (nombre: string) => screen.getByRole('button', { name: nombre });
 const monto = (medio: string) => screen.getByLabelText(medio);
 const estado = () => screen.getByText(/^(Completo|Falta|Sobra|Hay un monto|No hay nada)/);
+const seleccion = (campo: HTMLElement) => [(campo as HTMLInputElement).selectionStart, (campo as HTMLInputElement).selectionEnd];
 
 describe('Cobro', () => {
   describe('con un solo medio', () => {
@@ -62,6 +63,8 @@ describe('Cobro', () => {
       expect(estado()).toHaveTextContent('Falta $4.500');
       expect(estado()).toHaveClass('aviso-alerta');
 
+      // Al entrar a Tarjeta se propone lo que falta: se borra para poner otro monto.
+      await persona.clear(monto('Tarjeta'));
       await persona.type(monto('Tarjeta'), '5000');
       expect(estado()).toHaveTextContent('Sobra $500');
       expect(estado()).toHaveClass('aviso-error');
@@ -80,6 +83,107 @@ describe('Cobro', () => {
         { medio: 'Efectivo', monto: 5000 },
         { medio: 'Tarjeta', monto: 4500 },
       ]);
+    });
+
+    it('con un monto cargado, al elegir otro medio propone lo que falta, seleccionado para poder cambiarlo', async () => {
+      const { persona, alCobrar } = armar();
+      await persona.click(boton('Dividir pago'));
+      await persona.type(monto('Efectivo'), '4000');
+
+      await persona.click(monto('Transferencia'));
+      expect(monto('Transferencia')).toHaveValue('5500');
+      expect(estado()).toHaveTextContent('Completo');
+      // Lo que se escribe reemplaza lo propuesto.
+      expect(seleccion(monto('Transferencia'))).toEqual([0, 4]);
+      await persona.keyboard('3000');
+      expect(monto('Transferencia')).toHaveValue('3000');
+      expect(estado()).toHaveTextContent('Falta $2.500');
+      // Otro clic en el mismo medio ya no selecciona todo: deja poner el cursor.
+      await persona.click(monto('Transferencia'));
+      expect(seleccion(monto('Transferencia'))).toEqual([4, 4]);
+
+      // Pasando con el teclado también lo propone seleccionado.
+      await persona.tab();
+      expect(monto('Tarjeta')).toHaveFocus();
+      expect(monto('Tarjeta')).toHaveValue('2500');
+      expect(seleccion(monto('Tarjeta'))).toEqual([0, 4]);
+      await persona.keyboard('2500');
+      expect(monto('Tarjeta')).toHaveValue('2500');
+      // Después de escribir, un clic tampoco vuelve a seleccionar todo.
+      await persona.click(monto('Tarjeta'));
+      expect(seleccion(monto('Tarjeta'))).toEqual([4, 4]);
+
+      await persona.click(boton('Cobrar'));
+      expect(alCobrar).toHaveBeenCalledWith([
+        { medio: 'Efectivo', monto: 4000 },
+        { medio: 'Transferencia', monto: 3000 },
+        { medio: 'Tarjeta', monto: 2500 },
+      ]);
+    });
+
+    it('lo propuesto queda seleccionado al entrar y, si el clic del mouse mueve el cursor, lo vuelve a seleccionar una sola vez', async () => {
+      const { persona } = armar();
+      await persona.click(boton('Dividir pago'));
+      await persona.type(monto('Efectivo'), '4000');
+      const campo = monto('Transferencia') as HTMLInputElement;
+
+      act(() => campo.focus());
+      expect(campo).toHaveValue('5500');
+      expect(seleccion(campo)).toEqual([0, 4]);
+
+      // El navegador deja el cursor donde se hizo clic; al soltar el botón se vuelve a seleccionar todo.
+      campo.setSelectionRange(2, 2);
+      expect(fireEvent.mouseUp(campo)).toBe(false);
+      expect(seleccion(campo)).toEqual([0, 4]);
+
+      // Los clics siguientes dejan el cursor donde se hizo clic.
+      campo.setSelectionRange(2, 2);
+      expect(fireEvent.mouseUp(campo)).toBe(true);
+      expect(seleccion(campo)).toEqual([2, 2]);
+    });
+
+    it('propone lo que falta también con centavos', async () => {
+      const { persona, alCobrar } = armar({ total: 1000.5 });
+      await persona.click(boton('Dividir pago'));
+      await persona.type(monto('Efectivo'), '600');
+
+      await persona.click(monto('Tarjeta'));
+
+      expect(monto('Tarjeta')).toHaveValue('400,5');
+      await persona.click(boton('Cobrar'));
+      expect(alCobrar).toHaveBeenCalledWith([
+        { medio: 'Efectivo', monto: 600 },
+        { medio: 'Tarjeta', monto: 400.5 },
+      ]);
+    });
+
+    it('no propone nada sin montos cargados, con un monto no válido, si no falta nada o en un medio que ya tiene monto', async () => {
+      const { persona } = armar();
+      await persona.click(boton('Dividir pago'));
+
+      // Sin ningún monto cargado.
+      await persona.click(monto('Efectivo'));
+      expect(monto('Efectivo')).toHaveValue('');
+
+      // Con un monto que no es válido.
+      await persona.type(monto('Efectivo'), '4000');
+      await persona.clear(monto('Transferencia'));
+      await persona.type(monto('Transferencia'), 'mil');
+      await persona.click(monto('Tarjeta'));
+      expect(monto('Tarjeta')).toHaveValue('');
+
+      // Si los montos ya completan el total.
+      await persona.clear(monto('Transferencia'));
+      await persona.type(monto('Transferencia'), '5500');
+      await persona.click(monto('Tarjeta'));
+      expect(monto('Tarjeta')).toHaveValue('');
+
+      // En un medio que ya tiene monto.
+      await persona.clear(monto('Transferencia'));
+      await persona.type(monto('Transferencia'), '1000');
+      await persona.click(monto('Efectivo'));
+      expect(monto('Efectivo')).toHaveValue('4000');
+      expect(estado()).toHaveTextContent('Falta $4.500');
     });
 
     it('acepta montos con coma decimal y no manda los medios en cero', async () => {
