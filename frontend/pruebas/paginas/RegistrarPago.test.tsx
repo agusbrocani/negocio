@@ -141,6 +141,7 @@ describe('Registrar Pago', () => {
     apiFalsa.usar({ 'GET /trabajos/con-saldo': { datos: [AUTO] } });
 
     await persona.click(boton('Efectivo'));
+    await persona.click(boton('Confirmar'));
 
     // Mientras se registra no se puede cobrar de nuevo.
     expect(boton('Efectivo')).toBeDisabled();
@@ -165,6 +166,7 @@ describe('Registrar Pago', () => {
     await persona.type(monto(), '4000');
 
     await persona.click(boton('Transferencia'));
+    await persona.click(boton('Confirmar'));
 
     expect(await avisos().findByText('Pago registrado: $4.000 · Transferencia. Saldo: $6.000')).toBeInTheDocument();
     expect(apiFalsa.ultima('POST /trabajos/3/pagos').cuerpo).toEqual({ pagos: [{ medio: 'Transferencia', monto: 4000 }] });
@@ -193,6 +195,7 @@ describe('Registrar Pago', () => {
     await persona.type(screen.getByLabelText('Tarjeta'), '2000');
 
     await persona.click(boton('Cobrar'));
+    await persona.click(boton('Confirmar'));
 
     expect(await avisos().findByText('Pago registrado: $8.000 · Efectivo y Tarjeta. Saldo: $2.000')).toBeInTheDocument();
     expect(apiFalsa.ultima('POST /trabajos/3/pagos').cuerpo).toEqual({
@@ -225,6 +228,7 @@ describe('Registrar Pago', () => {
     });
 
     await persona.click(boton('Tarjeta'));
+    await persona.click(boton('Confirmar'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Ese trabajo está cancelado.');
     expect(boton('Tarjeta')).toBeEnabled();
@@ -237,6 +241,7 @@ describe('Registrar Pago', () => {
     await persona.clear(monto());
     await persona.type(monto(), '100');
     await persona.click(boton('Tarjeta'));
+    await persona.click(boton('Confirmar'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Ese trabajo está cancelado.');
     await persona.click(opcion('Abrir auto'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -254,6 +259,7 @@ describe('Registrar Pago', () => {
     await screen.findByRole('heading', { name: 'Abrir auto' });
 
     await persona.click(boton('Efectivo'));
+    await persona.click(boton('Confirmar'));
 
     expect(await screen.findByText('Pago registrado: $8.001 · Efectivo. Saldo: $0')).toBeInTheDocument();
     expect(apiFalsa.ultima('POST /trabajos/8/pagos').cuerpo).toEqual({ pagos: [{ medio: 'Efectivo', monto: 8000.5 }] });

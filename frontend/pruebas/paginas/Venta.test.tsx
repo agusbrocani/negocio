@@ -367,6 +367,7 @@ describe('Registrar Venta', () => {
       expect(buscador()).toHaveValue('');
 
       await persona.click(panel().getByRole('button', { name: 'Efectivo' }));
+      await persona.click(panel().getByRole('button', { name: 'Confirmar' }));
       await avisos().findByText('Venta registrada: $15.000 · Efectivo');
       expect(apiFalsa.ultima('POST /ventas').cuerpo).toEqual({
         items: [{ articulo_id: 4, descripcion: 'Apertura de puerta', cantidad: 1, precio: 15000 }],
@@ -498,6 +499,7 @@ describe('Registrar Venta', () => {
       expect(total()).toHaveTextContent('Total$12.001');
 
       await persona.click(panel().getByRole('button', { name: 'Tarjeta' }));
+      await persona.click(panel().getByRole('button', { name: 'Confirmar' }));
 
       // Mientras se registra no se puede cobrar de nuevo ni cancelar.
       expect(panel().getByRole('button', { name: 'Efectivo' })).toBeDisabled();
@@ -542,6 +544,7 @@ describe('Registrar Venta', () => {
       expect(panel().getByText('Completo')).toBeInTheDocument();
 
       await persona.click(panel().getByRole('button', { name: 'Cobrar' }));
+      await persona.click(panel().getByRole('button', { name: 'Confirmar' }));
 
       await avisos().findByText('Venta registrada: $9.500 · Efectivo y Transferencia');
       expect(apiFalsa.ultima('POST /ventas').cuerpo).toEqual({
@@ -582,6 +585,7 @@ describe('Registrar Venta', () => {
       });
 
       await persona.click(panel().getByRole('button', { name: 'Efectivo' }));
+      await persona.click(panel().getByRole('button', { name: 'Confirmar' }));
 
       expect(await avisos().findByText('Llave Yale ya no está a la venta. Quitalo y volvé a buscarlo.')).toHaveClass(
         'mensaje-error',
@@ -604,6 +608,7 @@ describe('Registrar Venta', () => {
       await persona.click(await screen.findByRole('button', { name: /^Llave Yale/ }));
 
       await persona.click(panel().getByRole('button', { name: 'Efectivo' }));
+      await persona.click(panel().getByRole('button', { name: 'Confirmar' }));
 
       expect(await screen.findByText('Venta registrada: $4.750 · Efectivo')).toBeInTheDocument();
       expect(apiFalsa.ultima('POST /ventas').cuerpo).toEqual({

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { leerNumero, numeroATexto, plata, redondear2 } from '../formato';
 import { MEDIOS, type Medio, type Pago } from '../tipos';
+import { Confirmar } from './comunes';
 
 interface Props {
   total: number;
@@ -13,19 +14,49 @@ interface Props {
 const vacios = (): Record<Medio, string> => ({ Efectivo: '', Transferencia: '', Tarjeta: '' });
 
 // Un toque en el medio cobra todo con ese medio; "Dividir pago" reparte el total entre varios.
+// Antes de cobrar se pide confirmación, mostrando cuánto se cobra con cada medio.
 export function Cobro({ total, alCobrar, deshabilitado, textoDividido = 'Cobrar' }: Props) {
   const [dividir, setDividir] = useState(false);
   const [montos, setMontos] = useState(vacios);
+  const [porConfirmar, setPorConfirmar] = useState<Pago[] | null>(null);
   // Medio al que se le acaba de proponer el monto y todavía no se tocó.
   const recienPropuesto = useRef<Medio | null>(null);
   const sinTotal = deshabilitado || total <= 0;
+
+  const confirmacion = porConfirmar && (
+    <Confirmar
+      titulo="¿Confirmás el pago?"
+      textoSi="Confirmar"
+      textoNo="Volver"
+      alConfirmar={() => {
+        setPorConfirmar(null);
+        alCobrar(porConfirmar);
+      }}
+      alCerrar={() => setPorConfirmar(null)}
+    >
+      <div className="numeros">
+        {porConfirmar.map((p) => (
+          <div key={p.medio} className={porConfirmar.length === 1 ? 'numero numero-destacado' : 'numero'}>
+            <span className="rotulo">{p.medio}</span>
+            <span className="valor">{plata(p.monto)}</span>
+          </div>
+        ))}
+        {porConfirmar.length > 1 && (
+          <div className="numero numero-destacado">
+            <span className="rotulo">Total</span>
+            <span className="valor">{plata(redondear2(porConfirmar.reduce((t, p) => t + p.monto, 0)))}</span>
+          </div>
+        )}
+      </div>
+    </Confirmar>
+  );
 
   if (!dividir) {
     return (
       <div className="cobro">
         <div className="cobro-medios">
           {MEDIOS.map((m) => (
-            <button key={m} type="button" className="btn btn-amarillo btn-grande" disabled={sinTotal} onClick={() => alCobrar([{ medio: m, monto: total }])}>
+            <button key={m} type="button" className="btn btn-amarillo btn-grande" disabled={sinTotal} onClick={() => setPorConfirmar([{ medio: m, monto: total }])}>
               {m}
             </button>
           ))}
@@ -33,6 +64,7 @@ export function Cobro({ total, alCobrar, deshabilitado, textoDividido = 'Cobrar'
         <button type="button" className="btn btn-borde" disabled={sinTotal} onClick={() => setDividir(true)}>
           Dividir pago
         </button>
+        {confirmacion}
       </div>
     );
   }
@@ -98,7 +130,7 @@ export function Cobro({ total, alCobrar, deshabilitado, textoDividido = 'Cobrar'
       <p className={clase} aria-live="polite">
         {estado}
       </p>
-      <button type="button" className="btn btn-amarillo btn-grande" disabled={!completo || deshabilitado} onClick={() => alCobrar(pagos)}>
+      <button type="button" className="btn btn-amarillo btn-grande" disabled={!completo || deshabilitado} onClick={() => setPorConfirmar(pagos)}>
         {textoDividido}
       </button>
       <button
@@ -111,6 +143,7 @@ export function Cobro({ total, alCobrar, deshabilitado, textoDividido = 'Cobrar'
       >
         Volver a un solo medio
       </button>
+      {confirmacion}
     </div>
   );
 }

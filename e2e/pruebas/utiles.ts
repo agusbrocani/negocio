@@ -245,6 +245,16 @@ export function aviso(page: Page, texto: string | RegExp): Locator {
   return page.getByRole('status').getByText(texto).last();
 }
 
+/** La ventana que pide confirmar un pago antes de cobrarlo. */
+export function confirmacionDePago(page: Page): Locator {
+  return page.getByRole('dialog', { name: '¿Confirmás el pago?' });
+}
+
+/** Confirma el pago en la ventana de confirmación. */
+export async function confirmarPago(page: Page): Promise<void> {
+  await confirmacionDePago(page).getByRole('button', { name: 'Confirmar', exact: true }).click();
+}
+
 /** Espera a que la pantalla termine de traer sus datos. */
 export async function esperarCarga(page: Page): Promise<void> {
   await expect(page.getByText('Cargando…')).toHaveCount(0);

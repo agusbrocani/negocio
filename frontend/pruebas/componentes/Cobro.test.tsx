@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -18,13 +18,39 @@ const seleccion = (campo: HTMLElement) => [(campo as HTMLInputElement).selection
 
 describe('Cobro', () => {
   describe('con un solo medio', () => {
-    it('tocar un medio cobra el total entero con ese medio', async () => {
+    it('tocar un medio pide confirmar el total con ese medio y recién al confirmar cobra', async () => {
       const { persona, alCobrar } = armar();
 
       await persona.click(boton('Transferencia'));
 
+      const ventana = within(screen.getByRole('dialog', { name: '¿Confirmás el pago?' }));
+      expect(ventana.getByText('Transferencia')).toBeInTheDocument();
+      expect(ventana.getByText('$9.500')).toBeInTheDocument();
+      expect(ventana.queryByText('Total')).not.toBeInTheDocument();
+      expect(alCobrar).not.toHaveBeenCalled();
+      // El foco queda en Volver: un Enter de más no cobra.
+      expect(ventana.getByRole('button', { name: 'Volver' })).toHaveFocus();
+
+      await persona.click(ventana.getByRole('button', { name: 'Confirmar' }));
+
       expect(alCobrar).toHaveBeenCalledTimes(1);
       expect(alCobrar).toHaveBeenCalledWith([{ medio: 'Transferencia', monto: 9500 }]);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('si no se confirma no cobra: Volver o Escape cierran la confirmación', async () => {
+      const { persona, alCobrar } = armar();
+
+      await persona.click(boton('Efectivo'));
+      await persona.click(boton('Volver'));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(boton('Efectivo')).toHaveFocus();
+
+      await persona.click(boton('Tarjeta'));
+      await persona.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+      expect(alCobrar).not.toHaveBeenCalled();
     });
 
     it('ofrece los tres medios y la opción de dividir el pago', () => {
@@ -78,6 +104,11 @@ describe('Cobro', () => {
 
       await persona.click(boton('Cobrar'));
 
+      // La confirmación muestra cuánto se cobra con cada medio y el total.
+      expect(screen.getByRole('dialog', { name: '¿Confirmás el pago?' })).toHaveTextContent('Efectivo$5.000Tarjeta$4.500Total$9.500');
+      expect(alCobrar).not.toHaveBeenCalled();
+      await persona.click(boton('Confirmar'));
+
       // El medio que quedó vacío no se manda.
       expect(alCobrar).toHaveBeenCalledWith([
         { medio: 'Efectivo', monto: 5000 },
@@ -114,6 +145,7 @@ describe('Cobro', () => {
       expect(seleccion(monto('Tarjeta'))).toEqual([4, 4]);
 
       await persona.click(boton('Cobrar'));
+      await persona.click(boton('Confirmar'));
       expect(alCobrar).toHaveBeenCalledWith([
         { medio: 'Efectivo', monto: 4000 },
         { medio: 'Transferencia', monto: 3000 },
@@ -151,6 +183,7 @@ describe('Cobro', () => {
 
       expect(monto('Tarjeta')).toHaveValue('400,5');
       await persona.click(boton('Cobrar'));
+      await persona.click(boton('Confirmar'));
       expect(alCobrar).toHaveBeenCalledWith([
         { medio: 'Efectivo', monto: 600 },
         { medio: 'Tarjeta', monto: 400.5 },
@@ -195,6 +228,7 @@ describe('Cobro', () => {
       expect(estado()).toHaveTextContent('Completo');
 
       await persona.click(boton('Cobrar'));
+      await persona.click(boton('Confirmar'));
 
       expect(alCobrar).toHaveBeenCalledWith([{ medio: 'Transferencia', monto: 1000.5 }]);
     });

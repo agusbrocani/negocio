@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { VENDEDOR, aviso, entrar, escaparRegex, esperarCarga, expect, fila, numeroUnico, plata, test, unico } from './utiles';
+import { VENDEDOR, aviso, confirmacionDePago, confirmarPago, entrar, escaparRegex, esperarCarga, expect, fila, numeroUnico, plata, test, unico } from './utiles';
 
 const BUSCADOR = 'Buscar por nombre, código o código de barras';
 
@@ -51,7 +51,16 @@ test.describe('Registrar Venta', () => {
     await expect(panel.getByText(otro)).toHaveCount(0);
     await expect(totalVenta(page)).toContainText('$3.000');
 
+    // Antes de cobrar pide confirmar, con el medio y el monto. Con Volver no se cobra nada.
     await panel.getByRole('button', { name: 'Efectivo', exact: true }).click();
+    await expect(confirmacionDePago(page)).toContainText('Efectivo');
+    await expect(confirmacionDePago(page)).toContainText('$3.000');
+    await confirmacionDePago(page).getByRole('button', { name: 'Volver', exact: true }).click();
+    await expect(confirmacionDePago(page)).toHaveCount(0);
+    await expect(totalVenta(page)).toContainText('$3.000');
+
+    await panel.getByRole('button', { name: 'Efectivo', exact: true }).click();
+    await confirmarPago(page);
     await expect(aviso(page, 'Venta registrada: $3.000 · Efectivo')).toBeVisible();
     await expect(panel.getByText('Tocá un botón o buscá un artículo para empezar.')).toBeVisible();
 
@@ -84,6 +93,7 @@ test.describe('Registrar Venta', () => {
     await expect(totalVenta(page)).toContainText('$8.400');
 
     await panel.getByRole('button', { name: 'Tarjeta', exact: true }).click();
+    await confirmarPago(page);
     await expect(aviso(page, 'Venta registrada: $8.400 · Tarjeta')).toBeVisible();
     expect(await api.stock(idArticulo)).toBe(5);
   });
@@ -112,6 +122,7 @@ test.describe('Registrar Venta', () => {
     await expect(totalVenta(page)).toContainText('$2.500');
 
     await panel.getByRole('button', { name: 'Transferencia', exact: true }).click();
+    await confirmarPago(page);
     await expect(aviso(page, 'Venta registrada: $2.500 · Transferencia')).toBeVisible();
   });
 
@@ -152,6 +163,7 @@ test.describe('Registrar Venta', () => {
     await expect(totalVenta(page)).toContainText('$21.500');
 
     await panel.getByRole('button', { name: 'Efectivo', exact: true }).click();
+    await confirmarPago(page);
     await expect(aviso(page, 'Venta registrada: $21.500 · Efectivo')).toBeVisible();
     expect(await api.stock(idProducto)).toBe(3);
   });
@@ -185,6 +197,7 @@ test.describe('Registrar Venta', () => {
     await expect(panel.getByText('Completo')).toBeVisible();
 
     await cobrar.click();
+    await confirmarPago(page);
     await expect(aviso(page, 'Venta registrada: $5.000 · Efectivo y Tarjeta')).toBeVisible();
     expect(await api.stock(idArticulo)).toBe(2);
 

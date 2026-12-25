@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { ADMIN, VENDEDOR, aviso, entrar, esperarCarga, expect, fila, hoyISO, test, unico } from './utiles';
+import { ADMIN, VENDEDOR, aviso, confirmarPago, entrar, esperarCarga, expect, fila, hoyISO, test, unico } from './utiles';
 
 /** Columna del tablero de Trabajos: Pendiente, En curso, Listo o Entregado. */
 const columna = (page: Page, estado: string) => page.getByRole('region', { name: estado, exact: true });
@@ -123,6 +123,7 @@ test.describe('Trabajos', () => {
 
     await monto.fill('4000');
     await page.getByRole('button', { name: 'Efectivo', exact: true }).click();
+    await confirmarPago(page);
     await expect(aviso(page, 'Pago registrado: $4.000 · Efectivo. Saldo: $6.000')).toBeVisible();
     await expect(monto).toHaveValue('6000');
     await expect(opcion).toContainText('$6.000');
@@ -138,6 +139,7 @@ test.describe('Trabajos', () => {
     await expect(page.getByText('Falta $1.000')).toBeVisible();
     await page.getByLabel('Tarjeta').fill('5000');
     await page.getByRole('button', { name: 'Cobrar', exact: true }).click();
+    await confirmarPago(page);
     await expect(aviso(page, 'Pago registrado: $6.000 · Transferencia y Tarjeta. Saldo: $0')).toBeVisible();
     await expect(page.getByText('Elegí un trabajo de la lista para cobrarlo.')).toBeVisible();
     await expect(page.getByRole('button', { name: descripcion })).toHaveCount(0);
