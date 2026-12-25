@@ -1,0 +1,46 @@
+{
+  "name": "cerrajeria-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "API de la app de ventas, stock y trabajos de Cerrajería Oscar",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.pruebas.json",
+    "test": "node pruebas/correr-vitest.mjs run",
+    "test:cobertura": "node pruebas/correr-vitest.mjs run --coverage",
+    "test:mirar": "node pruebas/correr-vitest.mjs"
+  },
+  "dependencies": {
+    "bcryptjs": "2.4.3",
+    "cookie-parser": "1.4.7",
+    "express": "5.2.1",
+    "multer": "2.5.0",
+    "nodemailer": "10.6.11",
+    "pg": "8.23.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "2.4.6",
+    "@types/cookie-parser": "1.4.10",
+    "@types/express": "5.0.6",
+    "@types/multer": "2.3.0",
+    "@types/node": "24.19.5",
+    "@types/nodemailer": "7.0.12",
+    "@types/pg": "8.23.1",
+    "@vitest/coverage-v8": "4.1.12",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "4.1.12"
+  },
+  "overrides": {
+    "vite": "7.3.8"
+  }
+}

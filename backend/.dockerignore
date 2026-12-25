@@ -1,0 +1,7 @@
+node_modules
+dist
+*.log
+pruebas
+cobertura
+vitest.config.ts
+tsconfig.pruebas.json

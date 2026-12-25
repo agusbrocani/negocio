@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+*.log
+.vite/
+capturas/
+cobertura/
+e2e/informe/
+e2e/resultados/
+.claude/

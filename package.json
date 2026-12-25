@@ -1,0 +1,15 @@
+{
+  "name": "cerrajeria",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Atajos para correr todas las pruebas de la app de Cerrajería Oscar. No instala nada: cada carpeta tiene lo suyo.",
+  "scripts": {
+    "pruebas:levantar": "docker compose -f docker-compose.pruebas.yml up -d --build --wait",
+    "pruebas:reiniciar": "docker compose -f docker-compose.pruebas.yml up -d --force-recreate --wait db-e2e api web",
+    "pruebas:bajar": "docker compose -f docker-compose.pruebas.yml down -v",
+    "test:back": "npm --prefix backend run test:cobertura",
+    "test:front": "npm --prefix frontend run test:cobertura",
+    "test:e2e": "docker compose -f docker-compose.pruebas.yml run --rm e2e",
+    "test": "npm run pruebas:levantar && npm run test:back && npm run test:front && npm run pruebas:reiniciar && npm run test:e2e"
+  }
+}

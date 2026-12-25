@@ -1,0 +1,103 @@
+# Entorno de pruebas, separado del de verdad: no toca los datos del local.
+# La base vive en memoria (se borra al bajarlo) y la app de prueba arranca con los datos de ejemplo.
+#
+#   docker compose -f docker-compose.pruebas.yml up -d --build --wait    levanta la base, la API, la web y el buzón
+#   docker compose -f docker-compose.pruebas.yml run --rm e2e            corre las pruebas de punta a punta (Playwright)
+#   docker compose -f docker-compose.pruebas.yml down -v                 baja todo y borra los datos de prueba
+#
+# Hay dos bases: db, para las pruebas del backend (en 127.0.0.1:5434; cada archivo de pruebas crea la suya),
+# y db-e2e, la de la app de prueba. Para volver a empezar Playwright con los datos de ejemplo recién cargados:
+#   docker compose -f docker-compose.pruebas.yml up -d --force-recreate --wait db-e2e api web
+name: cerrajeria-pruebas
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: pruebas
+      POSTGRES_USER: pruebas
+      POSTGRES_PASSWORD: pruebas
+      TZ: America/Argentina/Buenos_Aires
+    tmpfs:
+      - /var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${PUERTO_DB_PRUEBAS:-5434}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pruebas -d pruebas"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  db-e2e:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: cerrajeria_e2e
+      POSTGRES_USER: pruebas
+      POSTGRES_PASSWORD: pruebas
+      TZ: America/Argentina/Buenos_Aires
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pruebas -d cerrajeria_e2e"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  correo:
+    image: axllent/mailpit:v1.35
+    ports:
+      - "127.0.0.1:${PUERTO_CORREO_PRUEBAS:-8026}:8025"
+
+  api:
+    build: ./backend
+    depends_on:
+      db-e2e:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://pruebas:pruebas@db-e2e:5432/cerrajeria_e2e
+      ZONA_HORARIA: America/Argentina/Buenos_Aires
+      TZ: America/Argentina/Buenos_Aires
+      NEGOCIO_NOMBRE: Cerrajería Oscar
+      SEED_DEMO: "true"
+      SMTP_HOST: correo
+      SMTP_PORT: "1025"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/salud || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  web:
+    build: ./frontend
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      # Para mirar la app de prueba o correr Playwright desde esta computadora: http://localhost:8081
+      - "127.0.0.1:${PUERTO_WEB_PRUEBAS:-8081}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Pruebas de punta a punta en Chromium (Chrome y Edge), Firefox y WebKit (Safari). Sólo corre con "run".
+  e2e:
+    image: mcr.microsoft.com/playwright:v1.65.2-noble
+    profiles: ["e2e"]
+    depends_on:
+      web:
+        condition: service_healthy
+      correo:
+        condition: service_started
+    working_dir: /e2e
+    ipc: host
+    environment:
+      URL_APP: http://web
+      URL_CORREO: http://correo:8025
+      CI: "true"
+    volumes:
+      - ./e2e:/e2e
+      # Las dependencias se instalan dentro del contenedor, sin pisar las de esta computadora.
+      - /e2e/node_modules
+    command: sh -c "npm ci --no-fund --no-audit && npx playwright test"

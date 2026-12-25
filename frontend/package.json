@@ -1,0 +1,51 @@
+{
+  "name": "cerrajeria-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Web de la app de ventas, stock y trabajos de Cerrajería Oscar",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.pruebas.json",
+    "test": "node pruebas/correr-vitest.mjs run",
+    "test:cobertura": "node pruebas/correr-vitest.mjs run --coverage",
+    "test:mirar": "node pruebas/correr-vitest.mjs"
+  },
+  "browserslist": [
+    "chrome >= 109",
+    "edge >= 109",
+    "firefox >= 115",
+    "safari >= 15"
+  ],
+  "dependencies": {
+    "@fontsource/barlow": "5.3.1",
+    "@fontsource/barlow-condensed": "5.3.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-router": "7.18.7"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "6.10.0",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.15",
+    "@types/react": "18.3.33",
+    "@types/react-dom": "18.3.7",
+    "@vitejs/plugin-legacy": "7.2.2",
+    "@vitejs/plugin-react": "5.2.0",
+    "@vitest/coverage-v8": "4.1.12",
+    "jsdom": "28.1.0",
+    "terser": "5.51.4",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "4.1.12"
+  },
+  "overrides": {
+    "vite": "7.3.8"
+  }
+}
