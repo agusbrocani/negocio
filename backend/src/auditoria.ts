@@ -41,11 +41,13 @@ export async function anotarPrecio(
   origen: string,
   antes: { costo: number | null; precio: number | null },
   despues: { costo: number | null; precio: number | null },
-): Promise<void> {
-  if (antes.costo === despues.costo && antes.precio === despues.precio) return;
-  await db.query(
+): Promise<number | null> {
+  // Devuelve la fila del historial, o null si no cambió nada y no se anotó.
+  if (antes.costo === despues.costo && antes.precio === despues.precio) return null;
+  const r = await db.query(
     `INSERT INTO historial_precios (articulo_id, usuario_id, origen, costo_antes, costo_despues, precio_antes, precio_despues)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
     [articuloId, usuarioId, origen, antes.costo, despues.costo, antes.precio, despues.precio],
   );
+  return r.rows[0].id as number;
 }

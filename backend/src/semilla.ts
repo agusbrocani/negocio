@@ -151,7 +151,7 @@ async function sembrarTrabajos(c: pg.PoolClient, art: Record<string, number>, ad
   await trabajo({ tipo: 'En el local', estado: 'Listo', resp: vendedor, desc: 'Llave codificada', cliente: 'Taller Norte', tel: '11 4444-5555', dia: 'current_date', hora: null, presupuesto: 35000 });
   const t5 = await trabajo({ tipo: 'A domicilio', estado: 'Entregado', resp: admin, desc: 'Colocación de cerrojo', cliente: 'Ana Ruiz', dir: 'Rivadavia 310', dia: 'current_date - 1', hora: '17:30', presupuesto: 22000 });
   await c.query('INSERT INTO trabajo_productos (trabajo_id, articulo_id, cantidad) VALUES ($1, $2, 1)', [t5, art['204']]);
-  await c.query("UPDATE trabajos SET stock_descontado = TRUE, entregado_en = now() - interval '1 day' WHERE id = $1", [t5]);
+  await c.query("UPDATE trabajos SET entregado_en = now() - interval '1 day' WHERE id = $1", [t5]);
   await c.query("INSERT INTO pagos (trabajo_id, medio, monto, usuario_id, fecha) VALUES ($1, 'Transferencia', 22000, $2, now() - interval '1 day')", [t5, admin]);
 }
 

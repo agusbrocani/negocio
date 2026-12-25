@@ -3,7 +3,7 @@ import multer from 'multer';
 import * as XLSX from 'xlsx';
 import { anotar, anotarPrecio } from '../auditoria.js';
 import { quien } from '../auth.js';
-import { pool, todos, tx, uno } from '../db.js';
+import { pool, todos, tx, uno, type Cliente } from '../db.js';
 import { falla, idParam, redondear2 } from '../util.js';
 
 // Importar Lista de Precios (sólo Administrador).
@@ -78,6 +78,23 @@ interface Cambio {
   precio_despues: number | null;
 }
 
+// Los cambios de una importación, en el orden de la lista: cada uno es una fila del historial de precios.
+// El nombre del artículo y su código en el proveedor se leen de donde se guardan.
+function cambiosDe(c: Cliente, importacionId: number): Promise<Cambio[]> {
+  return todos<Cambio>(
+    c,
+    `SELECT h.articulo_id, a.nombre, ap.codigo, h.costo_antes, h.costo_despues, h.precio_antes, h.precio_despues
+       FROM importacion_cambios ic
+       JOIN importaciones i ON i.id = ic.importacion_id
+       JOIN historial_precios h ON h.id = ic.historial_id
+       JOIN articulos a ON a.id = h.articulo_id
+       LEFT JOIN articulo_proveedor ap ON ap.articulo_id = h.articulo_id AND ap.proveedor_id = i.proveedor_id
+      WHERE ic.importacion_id = $1
+      ORDER BY ic.historial_id`,
+    [importacionId],
+  );
+}
+
 rutasImportaciones.post('/', subir.single('archivo'), async (req, res) => {
   const yo = quien(req);
   const proveedorId = idParam(req.body?.proveedor_id);
@@ -136,19 +153,29 @@ rutasImportaciones.post('/', subir.single('archivo'), async (req, res) => {
   if (coincidencias === 0) throw falla(400, 'Ningún código coincide. Revisá las columnas.', { noUsados: noUsados.slice(0, 50) });
 
   const id = await tx(async (c) => {
+    const imp = await uno(c, 'INSERT INTO importaciones (proveedor_id, usuario_id, archivo) VALUES ($1, $2, $3) RETURNING id', [
+      proveedorId,
+      yo.id,
+      req.file!.originalname,
+    ]);
     for (const cb of cambios) {
       await c.query('UPDATE articulos SET costo = $2, precio = $3 WHERE id = $1', [cb.articulo_id, cb.costo_despues, cb.precio_despues]);
-      await anotarPrecio(c, yo.id, cb.articulo_id, 'por Excel', { costo: cb.costo_antes, precio: cb.precio_antes }, { costo: cb.costo_despues, precio: cb.precio_despues });
+      // Cada cambio de la lista cambia el costo o el precio, así que siempre deja su fila en el historial.
+      const historialId = await anotarPrecio(c, yo.id, cb.articulo_id, 'por Excel', { costo: cb.costo_antes, precio: cb.precio_antes }, { costo: cb.costo_despues, precio: cb.precio_despues });
+      await c.query('INSERT INTO importacion_cambios (historial_id, importacion_id) VALUES ($1, $2)', [historialId, imp!.id]);
     }
-    await c.query('UPDATE proveedores SET columnas = $2 WHERE id = $1', [
-      proveedorId,
-      JSON.stringify({ codigo: columnas[cCodigo], descripcion: columnas[cDescripcion], costo: columnas[cCosto] }),
-    ]);
-    const imp = await uno(
-      c,
-      'INSERT INTO importaciones (proveedor_id, usuario_id, archivo, cambios, no_usados) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-      [proveedorId, yo.id, req.file!.originalname, JSON.stringify(cambios), JSON.stringify(noUsados.slice(0, 1000))],
+    const guardados = noUsados.slice(0, 1000);
+    await c.query(
+      `INSERT INTO importacion_no_usados (importacion_id, fila, codigo, descripcion, motivo)
+       SELECT $1, x.fila, x.codigo, x.descripcion, x.motivo FROM unnest($2::int[], $3::text[], $4::text[], $5::text[]) AS x (fila, codigo, descripcion, motivo)`,
+      [imp!.id, guardados.map((n) => n.fila), guardados.map((n) => n.codigo), guardados.map((n) => n.descripcion), guardados.map((n) => n.motivo)],
     );
+    await c.query('UPDATE proveedores SET columna_codigo = $2, columna_descripcion = $3, columna_costo = $4 WHERE id = $1', [
+      proveedorId,
+      columnas[cCodigo],
+      columnas[cDescripcion],
+      columnas[cCosto],
+    ]);
     await anotar(c, yo.id, {
       tipo: 'Precios',
       descripcion: `Importó la lista de ${prov.nombre}`,
@@ -164,11 +191,12 @@ rutasImportaciones.post('/', subir.single('archivo'), async (req, res) => {
 rutasImportaciones.get('/ultima', async (_req, res) => {
   const imp = await uno(
     pool,
-    `SELECT i.id, i.fecha, i.archivo, i.cambios, jsonb_array_length(i.no_usados) AS no_usados, p.nombre AS proveedor, u.nombre AS quien
+    `SELECT i.id, i.fecha, i.archivo, (SELECT COUNT(*) FROM importacion_no_usados n WHERE n.importacion_id = i.id) AS no_usados,
+            p.nombre AS proveedor, u.nombre AS quien
        FROM importaciones i JOIN proveedores p ON p.id = i.proveedor_id JOIN usuarios u ON u.id = i.usuario_id
       WHERE i.deshecha_en IS NULL ORDER BY i.id DESC LIMIT 1`,
   );
-  res.json(imp ?? null);
+  res.json(imp ? { ...imp, cambios: await cambiosDe(pool, imp.id) } : null);
 });
 
 // Deshacer importación: sólo la última, y cada artículo vuelve a su costo y precio anteriores.
@@ -179,13 +207,14 @@ rutasImportaciones.post('/:id/deshacer', async (req, res) => {
     await c.query('LOCK TABLE importaciones IN SHARE ROW EXCLUSIVE MODE');
     const ultima = await uno(
       c,
-      `SELECT i.*, p.nombre AS proveedor FROM importaciones i JOIN proveedores p ON p.id = i.proveedor_id
+      `SELECT i.id, p.nombre AS proveedor FROM importaciones i JOIN proveedores p ON p.id = i.proveedor_id
         WHERE i.deshecha_en IS NULL ORDER BY i.id DESC LIMIT 1`,
     );
     if (!ultima || ultima.id !== id) throw falla(409, 'Sólo se puede deshacer la última importación.');
-    for (const cb of ultima.cambios as Cambio[]) {
-      const a = await uno(c, 'SELECT costo, precio FROM articulos WHERE id = $1 FOR UPDATE', [cb.articulo_id]);
-      if (!a) continue;
+    const cambios = await cambiosDe(c, id);
+    for (const cb of cambios) {
+      // El artículo existe: si se borra, se borran con él su historial y sus cambios de importación.
+      const a = (await uno(c, 'SELECT costo, precio FROM articulos WHERE id = $1 FOR UPDATE', [cb.articulo_id]))!;
       await c.query('UPDATE articulos SET costo = $2, precio = $3 WHERE id = $1', [cb.articulo_id, cb.costo_antes, cb.precio_antes]);
       await anotarPrecio(c, yo.id, cb.articulo_id, 'al deshacer una importación', { costo: a.costo, precio: a.precio }, { costo: cb.costo_antes, precio: cb.precio_antes });
     }
@@ -193,7 +222,7 @@ rutasImportaciones.post('/:id/deshacer', async (req, res) => {
     await anotar(c, yo.id, {
       tipo: 'Precios',
       descripcion: `Deshizo la importación de la lista de ${ultima.proveedor}`,
-      antes: `${(ultima.cambios as Cambio[]).length} precios`,
+      antes: `${cambios.length} precios`,
       despues: 'Precios anteriores',
       entidad: 'importacion',
       entidadId: id,

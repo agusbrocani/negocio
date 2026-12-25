@@ -37,17 +37,19 @@ describe('anotarPrecio', () => {
   it('anota en el historial cuando cambia el costo o el precio', async () => {
     const id = await idArticulo('302');
     const antes = await contar(id);
-    await anotarPrecio(pool, null, id, 'a mano', { costo: 1500, precio: 3000 }, { costo: 1500, precio: 3200 });
-    await anotarPrecio(pool, null, id, 'por Excel', { costo: 1500, precio: 3200 }, { costo: 1600, precio: 3200 });
+    const primera = await anotarPrecio(pool, null, id, 'a mano', { costo: 1500, precio: 3000 }, { costo: 1500, precio: 3200 });
+    const segunda = await anotarPrecio(pool, null, id, 'por Excel', { costo: 1500, precio: 3200 }, { costo: 1600, precio: 3200 });
     expect(await contar(id)).toBe(antes + 2);
+    // Devuelve la fila que anotó.
     const [ultimo] = await sql('SELECT * FROM historial_precios WHERE articulo_id = $1 ORDER BY id DESC LIMIT 1', [id]);
-    expect(ultimo).toMatchObject({ origen: 'por Excel', costo_antes: 1500, costo_despues: 1600, precio_antes: 3200, precio_despues: 3200 });
+    expect(ultimo).toMatchObject({ id: segunda, origen: 'por Excel', costo_antes: 1500, costo_despues: 1600, precio_antes: 3200, precio_despues: 3200 });
+    expect(segunda).toBe(primera! + 1);
   });
 
   it('no anota nada si no cambió nada', async () => {
     const id = await idArticulo('302');
     const antes = await contar(id);
-    await anotarPrecio(pool, null, id, 'a mano', { costo: null, precio: 10 }, { costo: null, precio: 10 });
+    expect(await anotarPrecio(pool, null, id, 'a mano', { costo: null, precio: 10 }, { costo: null, precio: 10 })).toBeNull();
     expect(await contar(id)).toBe(antes);
   });
 });

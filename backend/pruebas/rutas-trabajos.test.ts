@@ -104,8 +104,8 @@ describe('POST /trabajos', () => {
     const stock = (await articulo('204')).stock;
     const { id } = await crear({ estado: 'Entregado', productos: [{ articulo_id: await idArticulo('204'), cantidad: 2 }] });
     expect((await articulo('204')).stock).toBe(stock - 2);
-    expect(await unaFila('SELECT stock_descontado, entregado_en IS NOT NULL AS entregado FROM trabajos WHERE id = $1', [id])).toEqual({
-      stock_descontado: true,
+    expect(await unaFila('SELECT estado, entregado_en IS NOT NULL AS entregado FROM trabajos WHERE id = $1', [id])).toEqual({
+      estado: 'Entregado',
       entregado: true,
     });
   });
@@ -174,7 +174,7 @@ describe('PUT /trabajos/:id', () => {
     const r = await vendedor.put(`/trabajos/${id}`, trabajo({ estado: 'Listo', productos: [{ articulo_id: cerrojo, cantidad: 1 }] }));
     expect(r.datos.mensaje).toBe('Trabajo guardado');
     expect((await articulo('204')).stock).toBe(stock + 1);
-    expect(await unaFila('SELECT stock_descontado, entregado_en FROM trabajos WHERE id = $1', [id])).toEqual({ stock_descontado: false, entregado_en: null });
+    expect(await unaFila('SELECT estado, entregado_en FROM trabajos WHERE id = $1', [id])).toEqual({ estado: 'Listo', entregado_en: null });
   });
 
   it('no se puede editar uno cancelado ni uno que no existe; el responsable se valida', async () => {
@@ -210,6 +210,14 @@ describe('POST /trabajos/:id/cancelar', () => {
       { medio: 'Tarjeta', total: 0 },
     ]);
     expect(await ultimoCambio()).toMatchObject({ descripcion: 'Canceló el trabajo: Cambio de cilindro', antes: 'Entregado', despues: 'Cancelado, se devolvió $7.500' });
+  });
+
+  it('si no estaba entregado, no había descontado el stock: cancelarlo no lo devuelve', async () => {
+    const cerrojo = await idArticulo('204');
+    const { vendedor, id } = await crear({ estado: 'Listo', productos: [{ articulo_id: cerrojo, cantidad: 3 }] });
+    const stock = (await articulo('204')).stock;
+    expect((await vendedor.post(`/trabajos/${id}/cancelar`)).status).toBe(200);
+    expect((await articulo('204')).stock).toBe(stock);
   });
 
   it('sin seña, sólo lo cancela', async () => {

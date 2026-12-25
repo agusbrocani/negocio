@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FORMAS_PEDIDO } from '../src/rutas/proveedores.js';
-import { comoAdmin, comoVendedor, idProveedor, MAYORISTA, REPUESTOS, ultimoCambio, unaFila, usarApi } from './ayuda/api.js';
+import { comoAdmin, comoVendedor, idProveedor, MAYORISTA, REPUESTOS, sql, ultimoCambio, unaFila, usarApi } from './ayuda/api.js';
 
 usarApi();
 
@@ -31,6 +31,22 @@ describe('GET /proveedores', () => {
     const admin = await comoAdmin();
     expect((await admin.get('/proveedores')).datos.find((p: { id: number }) => p.id === id)).toMatchObject({ ganancia: 100 });
     expect((await admin.get(`/proveedores/${id}`)).datos).toMatchObject({ ganancia: 100 });
+  });
+
+  it('las columnas recordadas de su lista salen juntas, y nada si están vacías', async () => {
+    const vendedor = await comoVendedor();
+    const id = await idProveedor(REPUESTOS);
+    const columnas = async () => (await vendedor.get(`/proveedores/${id}`)).datos.columnas;
+    expect(await columnas()).toBeNull();
+    await sql("UPDATE proveedores SET columna_codigo = 'Código', columna_descripcion = 'Detalle', columna_costo = 'Neto' WHERE id = $1", [id]);
+    expect(await columnas()).toEqual({ codigo: 'Código', descripcion: 'Detalle', costo: 'Neto' });
+    await sql('UPDATE proveedores SET columna_descripcion = NULL, columna_costo = NULL WHERE id = $1', [id]);
+    expect(await columnas()).toEqual({ codigo: 'Código', descripcion: null, costo: null });
+    await sql("UPDATE proveedores SET columna_codigo = NULL, columna_costo = 'Neto' WHERE id = $1", [id]);
+    expect(await columnas()).toEqual({ codigo: null, descripcion: null, costo: 'Neto' });
+    await sql('UPDATE proveedores SET columna_costo = NULL WHERE id = $1', [id]);
+    expect(await columnas()).toBeNull();
+    expect((await vendedor.get('/proveedores')).datos.find((p: { id: number }) => p.id === id).columnas).toBeNull();
   });
 
   it('muestra uno o avisa que no existe', async () => {

@@ -25,8 +25,8 @@ beforeAll(async () => {
     [v1!.id, anulada!.id, vendedor],
   );
   const t = await unaFila<{ id: number }>(
-    `INSERT INTO trabajos (tipo, estado, descripcion, presupuesto, creado_por, entregado_en, stock_descontado)
-     VALUES ('En el local', 'Entregado', 'Trabajo de junio', 7000, $1, '2021-06-02 15:00-03', TRUE) RETURNING id`,
+    `INSERT INTO trabajos (tipo, estado, descripcion, presupuesto, creado_por, entregado_en)
+     VALUES ('En el local', 'Entregado', 'Trabajo de junio', 7000, $1, '2021-06-02 15:00-03') RETURNING id`,
     [vendedor],
   );
   // El costo de lo usado en el trabajo se resta de la ganancia; una copia sin costo propio usa el de su llave virgen.

@@ -107,7 +107,10 @@ describe('migrar', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       await db.migrar();
-      expect(log).toHaveBeenCalledWith('Migración aplicada:', '001_inicial.sql');
+      expect(log.mock.calls).toEqual([
+        ['Migración aplicada:', '001_inicial.sql'],
+        ['Migración aplicada:', '002_fnbc.sql'],
+      ]);
       const tablas = await db.todos(db.pool, "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1");
       expect(tablas.map((t) => t.tablename)).toEqual(
         expect.arrayContaining(['articulos', 'migraciones', 'pagos', 'registro', 'sesiones', 'usuarios', 'ventas']),
@@ -115,7 +118,7 @@ describe('migrar', () => {
       log.mockClear();
       await db.migrar();
       expect(log).not.toHaveBeenCalled();
-      expect(await db.todos(db.pool, 'SELECT nombre FROM migraciones')).toEqual([{ nombre: '001_inicial.sql' }]);
+      expect(await db.todos(db.pool, 'SELECT nombre FROM migraciones ORDER BY nombre')).toEqual([{ nombre: '001_inicial.sql' }, { nombre: '002_fnbc.sql' }]);
     } finally {
       await db.pool.end();
       await borrarBase(nombre);

@@ -98,6 +98,8 @@ Si cambiaste `DB_USUARIO` o `DB_NOMBRE` en `.env`, usá esos valores en lugar de
 
 Con los archivos nuevos en esta carpeta: `docker compose up -d --build`. Los datos quedan en el volumen de la base y los cambios en la estructura se aplican solos al arrancar. Antes, hacé una copia de seguridad.
 
+Si un cambio en la estructura no se puede aplicar a los datos que hay, no se aplica nada: la base queda como estaba y la API no arranca. `docker compose logs api` dice qué revisar.
+
 ## Cómo está hecha
 
 ```
@@ -167,7 +169,7 @@ Hay tres tipos. Todas usan un entorno aparte (`docker-compose.pruebas.yml`), con
 
 | Qué prueban | Dónde | Con qué | Cantidad |
 |---|---|---|---|
-| La API: cada ruta, regla y error, contra una base PostgreSQL de verdad | `backend/pruebas/` | Vitest | 348 |
+| La API: cada ruta, regla y error, contra una base PostgreSQL de verdad | `backend/pruebas/` | Vitest | 361 |
 | La web: cada pantalla y componente, con la API simulada | `frontend/pruebas/` | Vitest, Testing Library y jsdom | 745 |
 | La app entera, de punta a punta, en Chromium, Firefox y WebKit (el motor de Safari) | `e2e/pruebas/` | Playwright | 75 en cada navegador (225 en total) |
 

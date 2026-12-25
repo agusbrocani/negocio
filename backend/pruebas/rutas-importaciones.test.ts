@@ -125,9 +125,42 @@ describe('POST /importaciones (Importar Lista de Precios)', () => {
     expect(await articulo('502')).toMatchObject({ costo: 450, precio: 900 });
     const [h] = await sql("SELECT origen, costo_antes, costo_despues FROM historial_precios WHERE articulo_id = $1 ORDER BY id DESC LIMIT 1", [await idArticulo('501')]);
     expect(h).toEqual({ origen: 'por Excel', costo_antes: 600, costo_despues: 700 });
-    expect((await unaFila('SELECT columnas FROM proveedores WHERE nombre = $1', [MAYORISTA])).columnas).toEqual({ codigo: 'Código', descripcion: 'Descripción', costo: 'Precio' });
+    expect(await unaFila('SELECT columna_codigo, columna_descripcion, columna_costo FROM proveedores WHERE nombre = $1', [MAYORISTA])).toEqual({
+      columna_codigo: 'Código',
+      columna_descripcion: 'Descripción',
+      columna_costo: 'Precio',
+    });
     expect(await ultimoCambio()).toMatchObject({ tipo: 'Precios', descripcion: `Importó la lista de ${MAYORISTA}`, despues: '2 precios', entidad_id: r.datos.id });
     expect((await unaFila('SELECT archivo FROM importaciones WHERE id = $1', [r.datos.id])).archivo).toBe('diciembre.xlsx');
+    await admin.post(`/importaciones/${r.datos.id}/deshacer`);
+  });
+
+  it('cada cambio queda vinculado a su fila del historial, y cada fila que no usó se guarda aparte', async () => {
+    const admin = await comoAdmin();
+    const r = await importar(admin, LISTA, MAYORISTA, 'diciembre.xlsx');
+    expect(
+      await sql(
+        `SELECT h.articulo_id, a.nombre, ap.codigo, h.costo_antes, h.costo_despues, h.precio_antes, h.precio_despues
+           FROM importacion_cambios ic JOIN historial_precios h ON h.id = ic.historial_id JOIN articulos a ON a.id = h.articulo_id
+           JOIN importaciones i ON i.id = ic.importacion_id
+           JOIN articulo_proveedor ap ON ap.articulo_id = h.articulo_id AND ap.proveedor_id = i.proveedor_id
+          WHERE ic.importacion_id = $1 AND h.origen = 'por Excel' AND h.fecha = i.fecha ORDER BY ic.historial_id`,
+        [r.datos.id],
+      ),
+    ).toEqual(r.datos.cambios);
+    expect(await sql('SELECT fila, codigo, descripcion, motivo FROM importacion_no_usados WHERE importacion_id = $1 ORDER BY fila', [r.datos.id])).toEqual(r.datos.noUsados);
+    // Las filas de deshacerla no son de la importación.
+    await admin.post(`/importaciones/${r.datos.id}/deshacer`);
+    expect(await sql('SELECT COUNT(*) AS n FROM importacion_cambios WHERE importacion_id = $1', [r.datos.id])).toEqual([{ n: 2 }]);
+  });
+
+  it('guarda hasta 1000 filas que no usó', async () => {
+    const admin = await comoAdmin();
+    const filas = [['Código', 'Nombre', 'Costo'], ['LV-CH', 'China', 530], ...Array.from({ length: 1001 }, (_, i) => [`NO-${i}`, 'No está', 10])];
+    const r = await importar(admin, filas);
+    expect(r.datos.noUsados).toHaveLength(1001);
+    expect(await sql('SELECT COUNT(*) AS n, MAX(fila) AS ultima FROM importacion_no_usados WHERE importacion_id = $1', [r.datos.id])).toEqual([{ n: 1000, ultima: 1002 }]);
+    expect((await admin.get('/importaciones/ultima')).datos.no_usados).toBe(1000);
     await admin.post(`/importaciones/${r.datos.id}/deshacer`);
   });
 
@@ -225,6 +258,7 @@ describe('última importación y deshacer', () => {
     const segunda = await importar(admin, [['Código', 'Nombre', 'Costo'], ['LV-CH', 'China', 600], ['CI-60', 'Cilindro', 8000], ['NADA', 'x', 1]]);
     const ultima = await admin.get('/importaciones/ultima');
     expect(ultima.datos).toMatchObject({ id: segunda.datos.id, archivo: 'lista.xlsx', proveedor: MAYORISTA, quien: 'Oscar', no_usados: 1 });
+    expect(ultima.datos.cambios).toEqual(segunda.datos.cambios);
     expect(ultima.datos.cambios).toHaveLength(2);
 
     const vieja = await admin.post(`/importaciones/${primera.datos.id}/deshacer`);

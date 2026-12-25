@@ -76,7 +76,8 @@ const esquemaTrabajo = z.object({
 });
 type DatosTrabajo = z.infer<typeof esquemaTrabajo>;
 
-// Los productos de un trabajo se descuentan del stock cuando se entrega, y vuelven si deja de estar entregado.
+// Los productos de un trabajo se descuentan del stock cuando se entrega, y vuelven si deja de estar entregado:
+// el stock de un trabajo está descontado si y sólo si su estado es Entregado.
 async function moverStockTrabajo(c: Cliente, trabajoId: number, signo: 1 | -1) {
   const productos = await todos(c, 'SELECT articulo_id, cantidad FROM trabajo_productos WHERE trabajo_id = $1', [trabajoId]);
   for (const p of productos) await moverStock(c, await articuloDeStock(c, p.articulo_id), signo * p.cantidad);
@@ -86,9 +87,9 @@ async function moverStockTrabajo(c: Cliente, trabajoId: number, signo: 1 | -1) {
 async function sincronizarStock(c: Cliente, trabajoId: number, estado: DatosTrabajo['estado']) {
   if (estado === 'Entregado') {
     await moverStockTrabajo(c, trabajoId, -1);
-    await c.query('UPDATE trabajos SET stock_descontado = TRUE, entregado_en = COALESCE(entregado_en, now()) WHERE id = $1', [trabajoId]);
+    await c.query('UPDATE trabajos SET entregado_en = COALESCE(entregado_en, now()) WHERE id = $1', [trabajoId]);
   } else {
-    await c.query('UPDATE trabajos SET stock_descontado = FALSE, entregado_en = NULL WHERE id = $1', [trabajoId]);
+    await c.query('UPDATE trabajos SET entregado_en = NULL WHERE id = $1', [trabajoId]);
   }
 }
 
@@ -156,10 +157,7 @@ rutasTrabajos.put('/:id', async (req, res) => {
     if (antes.estado === 'Cancelado') throw falla(409, 'Ese trabajo está cancelado.');
     await validarResponsable(c, d.responsable_id);
     // Si ya se había descontado el stock, vuelve, y se descuenta de nuevo con los productos nuevos si sigue entregado.
-    if (antes.stock_descontado) {
-      await moverStockTrabajo(c, id, 1);
-      await c.query('UPDATE trabajos SET stock_descontado = FALSE WHERE id = $1', [id]);
-    }
+    if (antes.estado === 'Entregado') await moverStockTrabajo(c, id, 1);
     await c.query(
       `UPDATE trabajos SET tipo = $2, estado = $3, responsable_id = $4, descripcion = $5, cliente = $6, telefono = $7,
               direccion = $8, dia = $9, hora = $10, presupuesto = $11 WHERE id = $1`,
@@ -183,7 +181,7 @@ rutasTrabajos.post('/:id/cancelar', async (req, res) => {
     const t = await uno(c, 'SELECT * FROM trabajos WHERE id = $1 FOR UPDATE', [id]);
     if (!t) throw falla(404, 'Ese trabajo no existe.');
     if (t.estado === 'Cancelado') throw falla(409, 'Ese trabajo ya está cancelado.');
-    if (t.stock_descontado) await moverStockTrabajo(c, id, 1);
+    if (t.estado === 'Entregado') await moverStockTrabajo(c, id, 1);
     // La seña se devuelve: queda anotada como un pago negativo en el mismo medio.
     const porMedio = await todos(c, 'SELECT medio, SUM(monto) AS monto FROM pagos WHERE trabajo_id = $1 GROUP BY medio', [id]);
     let total = 0;
@@ -192,7 +190,7 @@ rutasTrabajos.post('/:id/cancelar', async (req, res) => {
       await c.query('INSERT INTO pagos (trabajo_id, medio, monto, usuario_id) VALUES ($1, $2, $3, $4)', [id, p.medio, -p.monto, yo.id]);
       total += p.monto;
     }
-    await c.query("UPDATE trabajos SET estado = 'Cancelado', cancelado_en = now(), stock_descontado = FALSE WHERE id = $1", [id]);
+    await c.query("UPDATE trabajos SET estado = 'Cancelado', cancelado_en = now() WHERE id = $1", [id]);
     await anotar(c, yo.id, {
       tipo: 'Trabajos',
       descripcion: `Canceló el trabajo: ${t.descripcion}`,

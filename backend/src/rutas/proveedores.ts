@@ -10,7 +10,12 @@ export const rutasProveedores = Router();
 export const FORMAS_PEDIDO = ['WhatsApp', 'Mail', 'En su app, por código', 'Por teléfono'] as const;
 
 const SELECT_PROVEEDOR = `
-  SELECT p.id, p.nombre, p.forma_pedido, p.telefono, p.mail, p.ganancia, p.columnas, p.activo,
+  SELECT p.id, p.nombre, p.forma_pedido, p.telefono, p.mail, p.ganancia,
+         -- Las columnas recordadas de su lista, como las espera la pantalla: nada si nunca se importó.
+         CASE WHEN p.columna_codigo IS NULL AND p.columna_descripcion IS NULL AND p.columna_costo IS NULL THEN NULL
+              ELSE json_build_object('codigo', p.columna_codigo, 'descripcion', p.columna_descripcion, 'costo', p.columna_costo)
+         END AS columnas,
+         p.activo,
          (SELECT COUNT(*) FROM ordenes o WHERE o.proveedor_id = p.id AND o.estado = 'PENDIENTE') AS ordenes_pendientes
     FROM proveedores p`;
 
