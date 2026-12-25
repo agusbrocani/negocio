@@ -241,9 +241,10 @@ const consultarApp: Consultar = (consulta, params) => api.sql(consulta, params);
 
 describe('migración 002 (FNBC) con datos cargados', () => {
   it('se aplica, no pierde ninguna fila y la API muestra lo mismo que antes', async () => {
-    expect(aplicadas).toEqual([['Migración aplicada:', '002_fnbc.sql']]);
-    expect(await api.sql('SELECT nombre FROM migraciones ORDER BY nombre')).toEqual([{ nombre: '001_inicial.sql' }, { nombre: '002_fnbc.sql' }]);
-    expect(await contarFilas(consultarApp)).toEqual({ ...antes.filas, migraciones: 2, importacion_cambios: 4, importacion_no_usados: 3 });
+    // Después de la 002 se aplican también las migraciones que vinieron más tarde.
+    expect(aplicadas[0]).toEqual(['Migración aplicada:', '002_fnbc.sql']);
+    expect((await api.sql('SELECT nombre FROM migraciones ORDER BY nombre')).slice(0, 2)).toEqual([{ nombre: '001_inicial.sql' }, { nombre: '002_fnbc.sql' }]);
+    expect(await contarFilas(consultarApp)).toMatchObject({ ...antes.filas, migraciones: aplicadas.length + 1, importacion_cambios: 4, importacion_no_usados: 3 });
 
     const admin = await api.comoAdmin();
     expect((await admin.get('/importaciones/ultima')).datos).toEqual(antes.ultima);
@@ -448,7 +449,7 @@ describe('migración 002: si algo no se puede pasar, frena, avisa y no cambia na
       await conectado(base.url, (consultar) => consultar('UPDATE trabajos SET stock_descontado = (estado = $1)', ['Entregado']));
       await migrarAparte(base.url);
       await conectado(base.url, async (consultar) => {
-        expect(await consultar('SELECT nombre FROM migraciones ORDER BY nombre')).toEqual([{ nombre: '001_inicial.sql' }, { nombre: '002_fnbc.sql' }]);
+        expect((await consultar('SELECT nombre FROM migraciones ORDER BY nombre')).slice(0, 2)).toEqual([{ nombre: '001_inicial.sql' }, { nombre: '002_fnbc.sql' }]);
         expect(await columnasDe(consultar, 'trabajos')).not.toContain('stock_descontado');
       });
     } finally {

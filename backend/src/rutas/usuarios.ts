@@ -15,8 +15,8 @@ rutasUsuarios.get('/', soloAdmin, async (_req, res) => {
   res.json(
     await todos(
       pool,
-      `SELECT id, nombre, mail, rol, activo, creado_en FROM usuarios
-        ORDER BY (rol IS NULL AND activo) DESC, activo DESC, nombre`,
+      `SELECT id, nombre, mail, rol, activo, mail_confirmado_en IS NOT NULL AS mail_confirmado, creado_en FROM usuarios
+        ORDER BY (rol IS NULL AND activo AND mail_confirmado_en IS NOT NULL) DESC, activo DESC, nombre`,
     ),
   );
 });

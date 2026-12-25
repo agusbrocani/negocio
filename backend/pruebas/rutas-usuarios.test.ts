@@ -18,11 +18,12 @@ import {
 usarApi();
 
 let n = 0;
-async function cuenta(rol: 'Administrador' | 'Vendedor' | null, activo = true) {
+async function cuenta(rol: 'Administrador' | 'Vendedor' | null, activo = true, confirmada = true) {
   n++;
   const r = await unaFila<{ id: number }>(
-    "INSERT INTO usuarios (nombre, mail, clave_hash, rol, activo) VALUES ($1, $2, 'x', $3, $4) RETURNING id",
-    [`Cuenta ${n}`, `cuenta${n}-${Date.now()}@ejemplo.com`, rol, activo],
+    `INSERT INTO usuarios (nombre, mail, clave_hash, rol, activo, mail_confirmado_en)
+     VALUES ($1, $2, 'x', $3, $4, CASE WHEN $5 THEN now() END) RETURNING id`,
+    [`Cuenta ${n}`, `cuenta${n}-${Date.now()}@ejemplo.com`, rol, activo, confirmada],
   );
   return r.id;
 }
@@ -44,10 +45,14 @@ describe('GET /usuarios', () => {
   it('el administrador ve todas las cuentas, primero las que esperan un rol', async () => {
     const admin = await comoAdmin();
     await cuenta('Vendedor', false);
+    const sinConfirmar = await cuenta(null, true, false);
     const r = await admin.get('/usuarios');
-    expect(r.datos[0]).toMatchObject({ nombre: 'Persona nueva', rol: null, activo: true });
+    expect(Object.keys(r.datos[0])).toEqual(['id', 'nombre', 'mail', 'rol', 'activo', 'mail_confirmado', 'creado_en']);
+    expect(r.datos[0]).toMatchObject({ nombre: 'Persona nueva', rol: null, activo: true, mail_confirmado: true });
     expect(r.datos.at(-1).activo).toBe(false);
-    expect(r.datos[0].clave_hash).toBeUndefined();
+    // Una cuenta que no confirmó su mail todavía no espera un rol: va con las demás activas, por nombre. Si esperara,
+    // iría antes que Persona nueva.
+    expect(r.datos.find((u: { id: number }) => u.id === sinConfirmar)).toMatchObject({ nombre: expect.stringMatching(/^Cuenta /), rol: null, activo: true, mail_confirmado: false });
   });
 
   it('el vendedor no puede verlas', async () => {

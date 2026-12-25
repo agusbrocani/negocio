@@ -9,10 +9,14 @@ export async function sembrarDemo(): Promise<void> {
   await tx(async (c) => {
     const id = async (sql: string, params: unknown[]) => (await uno<{ id: number }>(c, sql + ' RETURNING id', params))!.id;
     const usuario = (nombre: string, mail: string, rol: string | null) =>
-      id('INSERT INTO usuarios (nombre, mail, clave_hash, rol, creado_en) VALUES ($1, $2, $3, $4, now() - interval \'30 days\')', [nombre, mail, clave, rol]);
+      id(
+        "INSERT INTO usuarios (nombre, mail, clave_hash, rol, creado_en, mail_confirmado_en) VALUES ($1, $2, $3, $4, now() - interval '30 days', now() - interval '30 days')",
+        [nombre, mail, clave, rol],
+      );
     const admin = await usuario('Oscar', 'admin@ejemplo.com', 'Administrador');
     const vendedor = await usuario('Vendedor de ejemplo', 'vendedor@ejemplo.com', 'Vendedor');
-    await c.query("INSERT INTO usuarios (nombre, mail, clave_hash) VALUES ('Persona nueva', 'nueva@ejemplo.com', $1)", [clave]);
+    // Confirmó su mail y espera un rol.
+    await c.query("INSERT INTO usuarios (nombre, mail, clave_hash, mail_confirmado_en) VALUES ('Persona nueva', 'nueva@ejemplo.com', $1, now())", [clave]);
 
     const proveedor = (nombre: string, forma: string, telefono: string, mail: string) =>
       id('INSERT INTO proveedores (nombre, forma_pedido, telefono, mail, ganancia) VALUES ($1, $2, $3, $4, 100)', [nombre, forma, telefono, mail]);

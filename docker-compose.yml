@@ -52,7 +52,7 @@ services:
       # Se entra desde cualquier computadora del local con http://IP-DE-ESTA-PC:8080
       - "${PUERTO:-8080}:80"
 
-  # Buzón de prueba: muestra los mails que manda la app (recuperar contraseña) en http://localhost:8025
+  # Buzón de prueba: muestra los mails que manda la app (confirmar el mail y recuperar la contraseña) en http://localhost:8025
   # Para mandar mails de verdad, completá SMTP_* en .env con los datos de tu proveedor de correo.
   correo:
     image: axllent/mailpit:v1.35

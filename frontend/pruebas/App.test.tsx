@@ -198,6 +198,7 @@ describe('App: sin sesión', () => {
     ['/registrarse', 'Registrarse'],
     ['/recuperar', 'Recuperar Contraseña'],
     ['/nueva-contrasena', 'Crear contraseña nueva'],
+    ['/confirmar-mail', 'Confirmar mail'],
   ])('%s se puede abrir sin sesión', async (ruta, nombre) => {
     renderizarApp({ ruta, usuario: null });
 
@@ -241,6 +242,14 @@ describe('App: con sesión', () => {
     expect(await titulo('Crear contraseña nueva')).toBeInTheDocument();
     expect(await screen.findByLabelText('Contraseña nueva')).toBeInTheDocument();
     expect(ubicacion()).toBe('/nueva-contrasena?token=abc');
+  });
+
+  it('el enlace para confirmar el mail se puede abrir aunque haya una sesión', async () => {
+    renderizarApp({ ruta: '/confirmar-mail?token=abc', usuario: VENDEDOR, api: { 'POST /auth/confirmar-mail': { datos: { mensaje: 'Mail confirmado.' } } } });
+
+    expect(await titulo('Confirmar mail')).toBeInTheDocument();
+    expect(await screen.findByText('Mail confirmado.')).toBeInTheDocument();
+    expect(ubicacion()).toBe('/confirmar-mail?token=abc');
   });
 
   it.each(PANTALLAS_COMUNES)('el vendedor abre %s dentro del menú', async (ruta, api, nombre) => {

@@ -17,10 +17,11 @@ describe('datos de ejemplo', () => {
     await sembrarDemo();
     expect(log).toHaveBeenCalledWith(expect.stringContaining('Datos de ejemplo cargados'));
 
-    expect(await sql('SELECT nombre, mail, rol FROM usuarios ORDER BY id')).toEqual([
-      { nombre: 'Oscar', mail: 'admin@ejemplo.com', rol: 'Administrador' },
-      { nombre: 'Vendedor de ejemplo', mail: 'vendedor@ejemplo.com', rol: 'Vendedor' },
-      { nombre: 'Persona nueva', mail: 'nueva@ejemplo.com', rol: null },
+    // Las tres confirmaron su mail: las de ejemplo pueden entrar y la nueva espera un rol.
+    expect(await sql('SELECT nombre, mail, rol, mail_confirmado_en IS NOT NULL AS confirmada FROM usuarios ORDER BY id')).toEqual([
+      { nombre: 'Oscar', mail: 'admin@ejemplo.com', rol: 'Administrador', confirmada: true },
+      { nombre: 'Vendedor de ejemplo', mail: 'vendedor@ejemplo.com', rol: 'Vendedor', confirmada: true },
+      { nombre: 'Persona nueva', mail: 'nueva@ejemplo.com', rol: null, confirmada: true },
     ]);
     expect(await contar('proveedores')).toBe(2);
     expect(await contar('articulos')).toBe(18);

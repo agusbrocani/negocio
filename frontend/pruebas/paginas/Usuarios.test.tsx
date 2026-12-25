@@ -7,13 +7,13 @@ import { renderizarPagina } from '../ayuda/renderizar';
 
 const ALTA = '2025-03-10T10:00:00';
 // Oscar (id 1) es quien tiene la sesión abierta en estas pruebas.
-const OSCAR = { id: 1, nombre: 'Oscar', mail: 'admin@ejemplo.com', rol: 'Administrador', activo: true, creado_en: ALTA };
-const LUCIA = { id: 5, nombre: 'Lucía Gómez', mail: 'lucia@ejemplo.com', rol: null, activo: true, creado_en: '2026-12-23T15:00:00' };
-const PEDRO = { id: 6, nombre: 'Pedro Ruiz', mail: 'pedro@ejemplo.com', rol: null, activo: true, creado_en: '2026-12-24T08:00:00' };
-const VENDEDOR = { id: 2, nombre: 'Vendedor de ejemplo', mail: 'vendedor@ejemplo.com', rol: 'Vendedor', activo: true, creado_en: ALTA };
-const EX_ADMIN = { id: 4, nombre: 'Raúl Ex', mail: 'raul@ejemplo.com', rol: 'Administrador', activo: false, creado_en: ALTA };
-const JULIO = { id: 8, nombre: 'Julio Sin Rol', mail: 'julio@ejemplo.com', rol: null, activo: false, creado_en: ALTA };
-const MARTA = { id: 3, nombre: 'Marta', mail: 'marta@ejemplo.com', rol: 'Administrador', activo: true, creado_en: ALTA };
+const OSCAR = { id: 1, nombre: 'Oscar', mail: 'admin@ejemplo.com', rol: 'Administrador', activo: true, creado_en: ALTA, mail_confirmado: true };
+const LUCIA = { id: 5, nombre: 'Lucía Gómez', mail: 'lucia@ejemplo.com', rol: null, activo: true, creado_en: '2026-12-23T15:00:00', mail_confirmado: true };
+const PEDRO = { id: 6, nombre: 'Pedro Ruiz', mail: 'pedro@ejemplo.com', rol: null, activo: true, creado_en: '2026-12-24T08:00:00', mail_confirmado: true };
+const VENDEDOR = { id: 2, nombre: 'Vendedor de ejemplo', mail: 'vendedor@ejemplo.com', rol: 'Vendedor', activo: true, creado_en: ALTA, mail_confirmado: true };
+const EX_ADMIN = { id: 4, nombre: 'Raúl Ex', mail: 'raul@ejemplo.com', rol: 'Administrador', activo: false, creado_en: ALTA, mail_confirmado: true };
+const JULIO = { id: 8, nombre: 'Julio Sin Rol', mail: 'julio@ejemplo.com', rol: null, activo: false, creado_en: ALTA, mail_confirmado: true };
+const MARTA = { id: 3, nombre: 'Marta', mail: 'marta@ejemplo.com', rol: 'Administrador', activo: true, creado_en: ALTA, mail_confirmado: true };
 
 const TODOS = [LUCIA, PEDRO, OSCAR, VENDEDOR, EX_ADMIN, JULIO];
 
@@ -93,6 +93,19 @@ describe('Usuarios', () => {
     const julio = filaCon('Julio Sin Rol');
     expect(within(julio).getByRole('cell', { name: 'Sin rol' })).toBeInTheDocument();
     expect(within(julio).getByRole('button', { name: 'Reactivar' })).toBeInTheDocument();
+  });
+
+  it('una cuenta que todavía no confirmó su mail no espera un rol: va en la tabla, sin rol', async () => {
+    const SOFIA = { id: 9, nombre: 'Sofía Nueva', mail: 'sofia@ejemplo.com', rol: null, activo: true, creado_en: '2026-12-24T09:00:00', mail_confirmado: false };
+    await abrir({ datos: [LUCIA, OSCAR, SOFIA] });
+
+    const sofia = filaCon('Sofía Nueva');
+    expect(within(sofia).getByRole('cell', { name: 'Sin rol' })).toBeInTheDocument();
+    expect(within(sofia).getByRole('cell', { name: 'Falta confirmar el mail' })).toBeInTheDocument();
+    expect(within(sofia).queryByRole('combobox')).not.toBeInTheDocument();
+    expect(within(sofia).getByRole('button', { name: 'Dar de baja' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Rol para Sofía Nueva')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Rol para Lucía Gómez')).toBeInTheDocument();
   });
 
   it('al único administrador no se le puede cambiar el rol ni dar de baja', async () => {

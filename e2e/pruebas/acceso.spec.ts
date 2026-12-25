@@ -117,7 +117,7 @@ test.describe('Registrarse', () => {
     await expect(page.getByRole('heading', { name: 'Iniciar Sesión' })).toBeVisible();
   });
 
-  test('una cuenta nueva no entra hasta que un administrador le asigna un rol', async ({ page }) => {
+  test('una cuenta nueva confirma su mail con el enlace y entra cuando un administrador le asigna un rol', async ({ page, request }) => {
     const id = unico();
     const nombre = `Persona Registrada ${id}`;
     const mail = `registro-${id}@ejemplo.com`;
@@ -129,7 +129,22 @@ test.describe('Registrarse', () => {
     await page.getByLabel('Contraseña', { exact: true }).fill(clave);
     await page.getByLabel('Repetir contraseña').fill(clave);
     await page.getByRole('button', { name: 'Registrarse' }).click();
-    await expect(page.getByText('Cuenta creada. Un administrador te tiene que asignar un rol para que puedas entrar.')).toBeVisible();
+    await expect(page.getByText(`Cuenta creada. Te mandamos un mail a ${mail} con un enlace para confirmarlo.`)).toBeVisible();
+
+    // Sin confirmar el mail no entra. Desde Iniciar Sesión se puede pedir otro enlace.
+    await page.getByRole('link', { name: 'Ir a Iniciar Sesión' }).click();
+    await entrarPorPantalla(page, mail, clave);
+    await expect(page.getByRole('alert')).toHaveText('Todavía no confirmaste tu mail. Abrí el enlace que te mandamos.');
+    await page.getByRole('button', { name: 'Mandar el enlace de nuevo' }).click();
+    await expect(page.getByText('Si hay una cuenta sin confirmar con ese mail, te mandamos un enlace nuevo.')).toBeVisible();
+
+    const token = await tokenDelMail(request, mail, 'confirmar');
+    await page.goto(`/confirmar-mail?token=${token}`);
+    await expect(page.getByRole('heading', { name: 'Confirmar mail' })).toBeVisible();
+    await expect(page.getByText('Mail confirmado. Un administrador te tiene que asignar un rol para que puedas entrar.')).toBeVisible();
+    // Abrir otra vez el enlace no es un error.
+    await page.reload();
+    await expect(page.getByText('Tu mail ya estaba confirmado. Un administrador te tiene que asignar un rol para que puedas entrar.')).toBeVisible();
 
     await page.getByRole('link', { name: 'Ir a Iniciar Sesión' }).click();
     await entrarPorPantalla(page, mail, clave);
@@ -151,6 +166,14 @@ test.describe('Registrarse', () => {
     await entrarPorPantalla(page, mail, clave);
     await expect(page.getByRole('heading', { name: 'Registrar Venta' })).toBeVisible();
     await expect(page.getByText(`${nombre} · Vendedor`)).toBeVisible();
+  });
+
+  test('un enlace inventado no sirve para confirmar el mail', async ({ page }) => {
+    await page.goto('/confirmar-mail?token=esto-no-es-un-token');
+    await expect(page.getByRole('alert')).toHaveText('El enlace ya no sirve.');
+    await expect(page.getByText('Para que te mandemos otro, iniciá sesión con tu mail y tu contraseña.')).toBeVisible();
+    await page.getByRole('link', { name: 'Ir a Iniciar Sesión' }).click();
+    await expect(page.getByRole('heading', { name: 'Iniciar Sesión' })).toBeVisible();
   });
 });
 

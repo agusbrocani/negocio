@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { Cargando, Logo } from './componentes/comunes';
 import { Marco } from './componentes/Marco';
-import { Entrar, NuevaContrasena, Recuperar, Registrarse } from './paginas/Acceso';
+import { ConfirmarMail, Entrar, NuevaContrasena, Recuperar, Registrarse } from './paginas/Acceso';
 import { Articulo } from './paginas/Articulo';
 import { Articulos } from './paginas/Articulos';
 import { CambiarContrasena } from './paginas/CambiarContrasena';
@@ -90,6 +90,7 @@ export function App() {
       <Route path="/entrar" element={<SinSesion><Entrar /></SinSesion>} />
       <Route path="/registrarse" element={<SinSesion><Registrarse /></SinSesion>} />
       <Route path="/recuperar" element={<SinSesion><Recuperar /></SinSesion>} />
+      <Route path="/confirmar-mail" element={<ConfirmarMail />} />
       <Route path="/nueva-contrasena" element={<NuevaContrasena />} />
       <Route element={<RequiereSesion><Marco /></RequiereSesion>}>
         <Route path="/" element={<Navigate to="/venta" replace />} />

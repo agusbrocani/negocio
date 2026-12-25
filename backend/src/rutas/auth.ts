@@ -38,6 +38,22 @@ function validarClave(clave: string, repetida: string) {
 
 const baseUrl = (req: Request) => config.appUrl || `${req.protocol}://${req.get('host')}`;
 
+// Crea un enlace para confirmar el mail, que vence en 24 horas, y lo manda. Si el mail no sale, tira el error.
+async function mandarConfirmacion(req: Request, u: Fila) {
+  const token = tokenNuevo();
+  await pool.query(
+    "INSERT INTO confirmaciones (token_hash, usuario_id, expira_en) VALUES ($1, $2, now() + interval '24 hours')",
+    [hashToken(token), u.id],
+  );
+  const enlace = `${baseUrl(req)}/confirmar-mail?token=${token}`;
+  await enviarMail(
+    u.mail,
+    `${config.negocio}: confirmar tu mail`,
+    `Hola, ${u.nombre}:\n\nPara confirmar tu mail y terminar de crear tu cuenta, abrí este enlace:\n${enlace}\n\n` +
+      'El enlace vence en 24 horas. Si no creaste una cuenta, ignorá este mail.\n',
+  );
+}
+
 rutasAuth.get('/yo', (req, res) => {
   res.json({ usuario: req.usuario ? publico(req.usuario) : null, negocio: config.negocio });
 });
@@ -54,6 +70,9 @@ rutasAuth.post('/login', async (req, res) => {
     throw falla(401, 'El mail o la contraseña no son correctos.');
   }
   if (!u.activo) throw falla(403, 'Tu cuenta está dada de baja. Consultá a un administrador.');
+  if (!u.mail_confirmado_en) {
+    throw falla(403, 'Todavía no confirmaste tu mail. Abrí el enlace que te mandamos.', { mailSinConfirmar: true });
+  }
   if (!u.rol) throw falla(403, 'Tu cuenta todavía no tiene un rol. Pedile a un administrador que te lo asigne.');
   intentos.delete(ip);
   // Cada inicio de sesión queda en el Registro de Cambios, con la fecha y quién entró.
@@ -81,36 +100,85 @@ rutasAuth.post('/registro', async (req, res) => {
   }
   validarClave(clave, clave2);
   const claveHash = await bcrypt.hash(clave, 10);
+  let u: Fila;
   try {
-    const rol = await tx(async (c) => {
-      // La primera cuenta queda como Administrador: si no, nadie podría asignar roles.
-      await c.query('LOCK TABLE usuarios IN SHARE ROW EXCLUSIVE MODE');
-      const hayAdmin = await uno(c, "SELECT 1 FROM usuarios WHERE rol = 'Administrador' AND activo");
-      const rolNuevo = hayAdmin ? null : 'Administrador';
-      const u = await uno(c, 'INSERT INTO usuarios (nombre, mail, clave_hash, rol) VALUES ($1, $2, $3, $4) RETURNING id', [
+    // La cuenta nace sin rol y sin confirmar. El rol se decide al confirmar el mail.
+    u = await tx(async (c) => {
+      const nuevo = (await uno(c, 'INSERT INTO usuarios (nombre, mail, clave_hash) VALUES ($1, $2, $3) RETURNING id, nombre, mail', [
         nombre,
         mail,
         claveHash,
-        rolNuevo,
-      ]);
-      await anotar(c, u!.id, {
+      ]))!;
+      await anotar(c, nuevo.id, {
         tipo: 'Usuarios',
         descripcion: `Se registró ${nombre}`,
-        despues: rolNuevo ?? 'Sin rol',
+        despues: 'Falta confirmar el mail',
         entidad: 'usuario',
-        entidadId: u!.id,
+        entidadId: nuevo.id,
       });
-      return rolNuevo;
-    });
-    res.status(201).json({
-      mensaje: rol
-        ? 'Cuenta creada. Como es la primera, quedó como Administrador y ya podés entrar.'
-        : 'Cuenta creada. Un administrador te tiene que asignar un rol para que puedas entrar.',
+      return nuevo;
     });
   } catch (e) {
     if (esDuplicado(e)) throw falla(409, 'Ya hay una cuenta con ese mail.');
     throw e;
   }
+  // El mail sale después de guardar la cuenta: si no sale, la cuenta queda y se puede pedir otro enlace.
+  try {
+    await mandarConfirmacion(req, u);
+  } catch (e) {
+    console.error('No se pudo enviar el mail para confirmar la cuenta:', e);
+    throw falla(502, 'La cuenta quedó creada, pero no se pudo enviar el mail para confirmarla. Probá mandarlo de nuevo.', {
+      cuentaCreada: true,
+    });
+  }
+  res.status(201).json({ mensaje: `Cuenta creada. Te mandamos un mail a ${u.mail} con un enlace para confirmarlo.` });
+});
+
+rutasAuth.post('/reenviar-confirmacion', async (req, res) => {
+  const mail = texto(req.body?.mail);
+  if (!mail) throw falla(400, 'Ingresá el mail.');
+  const u = await uno(
+    pool,
+    'SELECT id, nombre, mail FROM usuarios WHERE lower(mail) = lower($1) AND activo AND mail_confirmado_en IS NULL',
+    [mail],
+  );
+  if (u) {
+    try {
+      await mandarConfirmacion(req, u);
+    } catch (e) {
+      console.error('No se pudo enviar el mail para confirmar la cuenta:', e);
+      throw falla(502, 'No se pudo enviar el mail. Intentá de nuevo.');
+    }
+  }
+  res.json({ mensaje: 'Si hay una cuenta sin confirmar con ese mail, te mandamos un enlace nuevo.' });
+});
+
+rutasAuth.post('/confirmar-mail', async (req, res) => {
+  const tokenHash = hashToken(texto(req.body?.token));
+  const r = await tx(async (c) => {
+    // La primera cuenta que confirma su mail queda como Administrador: si no, nadie podría asignar roles.
+    await c.query('LOCK TABLE usuarios IN SHARE ROW EXCLUSIVE MODE');
+    const u = await uno(
+      c,
+      `SELECT u.id, u.rol, u.mail_confirmado_en IS NOT NULL AS confirmado, c.usada_en IS NULL AND c.expira_en > now() AS vigente
+         FROM confirmaciones c JOIN usuarios u ON u.id = c.usuario_id
+        WHERE c.token_hash = $1 AND u.activo`,
+      [tokenHash],
+    );
+    // Abrir otra vez el enlace de un mail ya confirmado no es un error.
+    if (u?.confirmado) return { yaEstaba: true, rol: u.rol as string | null, primera: false };
+    if (!u?.vigente) throw falla(400, 'El enlace ya no sirve. Pedí uno nuevo.', { enlaceVencido: true });
+    const hayAdmin = await uno(c, "SELECT 1 FROM usuarios WHERE rol = 'Administrador' AND activo AND mail_confirmado_en IS NOT NULL");
+    const rol: string | null = hayAdmin ? u.rol : 'Administrador';
+    await c.query('UPDATE usuarios SET mail_confirmado_en = now(), rol = $2 WHERE id = $1', [u.id, rol]);
+    await c.query('UPDATE confirmaciones SET usada_en = now() WHERE token_hash = $1', [tokenHash]);
+    await anotar(c, u.id, { tipo: 'Usuarios', descripcion: 'Confirmó su mail', despues: rol ?? 'Sin rol', entidad: 'usuario', entidadId: u.id });
+    return { yaEstaba: false, rol, primera: !hayAdmin };
+  });
+  let siguiente = 'Un administrador te tiene que asignar un rol para que puedas entrar.';
+  if (r.primera) siguiente = 'Como es la primera cuenta, quedó como Administrador y ya podés entrar.';
+  else if (r.rol) siguiente = 'Ya podés iniciar sesión.';
+  res.json({ mensaje: `${r.yaEstaba ? 'Tu mail ya estaba confirmado.' : 'Mail confirmado.'} ${siguiente}` });
 });
 
 rutasAuth.post('/recuperar', async (req, res) => {

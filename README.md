@@ -26,7 +26,7 @@ Se instala en **una** computadora del local (el "servidor") con Docker. Las dem�
    La primera vez tarda unos minutos. Las siguientes, segundos.
 4. Abrí **http://localhost:8080**.
 
-Con `SEED_DEMO=false` (lo normal) la base arranca vacía: **la primera cuenta que se registre queda como Administrador**. Las siguientes esperan a que un administrador les asigne un rol en Usuarios.
+Con `SEED_DEMO=false` (lo normal) la base arranca vacía. Al registrarse llega un mail con un enlace para confirmarlo: **la primera cuenta que confirma su mail queda como Administrador**. Las siguientes esperan a que un administrador les asigne un rol en Usuarios. Mientras no configures el correo, ese mail queda en el buzón de prueba (ver [Mails](#mails-para-confirmar-la-cuenta-y-recuperar-la-contraseña)).
 
 ### Probar con datos de ejemplo
 
@@ -55,9 +55,11 @@ Para borrar todo y empezar de nuevo (**se pierden todos los datos**): `docker co
 
 La app se usa con `http` dentro del local. No la publiques en internet así. Para eso hace falta un dominio con `https` y poner `COOKIE_SECURE=true`.
 
-## Mails para recuperar la contraseña
+## Mails para confirmar la cuenta y recuperar la contraseña
 
-De entrada, los mails no salen a internet: quedan en un buzón de prueba que se ve en **http://localhost:8025** desde el servidor. Así se puede probar Recuperar Contraseña sin configurar nada.
+La app manda dos mails: al registrarse, uno con un enlace para confirmar el mail (vence en 24 horas), y en Recuperar Contraseña, uno con un enlace para crear una contraseña nueva (vence en una hora y sirve una sola vez).
+
+De entrada, los mails no salen a internet: quedan en un buzón de prueba que se ve en **http://localhost:8025** desde el servidor. Así se puede crear la primera cuenta y probar Recuperar Contraseña sin configurar nada. Pero quien se registre desde otra computadora no va a recibir su mail.
 
 Para que lleguen de verdad, completá en `.env` los datos del correo saliente (SMTP) de tu proveedor y reiniciá con `docker compose up -d`. Por ejemplo, con una cuenta de Gmail que tenga "contraseña de aplicación":
 
@@ -172,9 +174,9 @@ Hay tres tipos. Todas usan un entorno aparte (`docker-compose.pruebas.yml`), con
 
 | Qué prueban | Dónde | Con qué | Cantidad |
 |---|---|---|---|
-| La API: cada ruta, regla y error, contra una base PostgreSQL de verdad, y las clases del dominio | `backend/pruebas/` | Vitest | 409 |
-| La web: cada pantalla y componente, con la API simulada | `frontend/pruebas/` | Vitest, Testing Library y jsdom | 745 |
-| La app entera, de punta a punta, en Chromium, Firefox y WebKit (el motor de Safari) | `e2e/pruebas/` | Playwright | 75 en cada navegador (225 en total) |
+| La API: cada ruta, regla y error, contra una base PostgreSQL de verdad, y las clases del dominio | `backend/pruebas/` | Vitest | 427 |
+| La web: cada pantalla y componente, con la API simulada | `frontend/pruebas/` | Vitest, Testing Library y jsdom | 760 |
+| La app entera, de punta a punta, en Chromium, Firefox y WebKit (el motor de Safari) | `e2e/pruebas/` | Playwright | 77 en cada navegador (231 en total) |
 
 Las pruebas de la API y de la web exigen el 100% de cobertura en sentencias, ramas, funciones y líneas: si algo queda sin probar, fallan aunque todas pasen. El código que nunca se puede ejecutar se saca, en lugar de marcarlo para que la cobertura no lo cuente.
 
@@ -203,6 +205,7 @@ npm run pruebas:bajar       baja el entorno y borra los datos de prueba
 
 ## Reglas del negocio que conviene saber
 
+- **Cuentas.** Para entrar hay que confirmar el mail con el enlace que llega al registrarse. Si no llegó o venció, al intentar entrar aparece un botón para mandarlo de nuevo. Después, un administrador asigna el rol.
 - **Stock.** Un producto descuenta su propio stock. Una copia de llave descuenta de la llave virgen que gasta ("Descuenta de otro artículo"). Un servicio no descuenta nada. El stock puede quedar negativo: se vende igual y figura en faltantes.
 - **Ítems no cargados.** Lo que se vende sin estar en el catálogo queda para que un administrador lo regularice: vincularlo a un artículo, crear el artículo o marcarlo como algo único. Eso no cambia lo que se cobró.
 - **Anular una venta** devuelve el stock y descuenta los pagos de ese día.

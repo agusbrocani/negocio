@@ -12,7 +12,13 @@ interface Cuenta {
   mail: string;
   rol: Rol | null;
   activo: boolean;
+  mail_confirmado: boolean;
   creado_en: string;
+}
+
+function estadoDe(u: Cuenta) {
+  if (!u.activo) return 'De baja';
+  return u.mail_confirmado ? 'Activa' : 'Falta confirmar el mail';
 }
 
 // Gestionar Usuarios y Asignar Rol. Siempre tiene que quedar al menos un administrador.
@@ -58,8 +64,9 @@ export function Usuarios() {
   if (datos.error) return <ErrorCarga mensaje={datos.error} reintentar={datos.recargar} />;
   if (!datos.datos) return <Cargando />;
 
-  const esperan = datos.datos.filter((u) => u.activo && !u.rol);
-  const conRol = datos.datos.filter((u) => u.rol || !u.activo);
+  // Una cuenta espera un rol cuando ya confirmó su mail. Las demás van en la tabla.
+  const esperan = datos.datos.filter((u) => u.activo && !u.rol && u.mail_confirmado);
+  const conRol = datos.datos.filter((u) => !esperan.includes(u));
   const admins = datos.datos.filter((u) => u.activo && u.rol === 'Administrador').length;
 
   return (
@@ -132,7 +139,7 @@ export function Usuarios() {
                       (u.rol ?? 'Sin rol')
                     )}
                   </td>
-                  <td>{u.activo ? 'Activa' : 'De baja'}</td>
+                  <td>{estadoDe(u)}</td>
                   <td className="accion">
                     <span className="acciones" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
                       <button

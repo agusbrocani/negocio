@@ -190,8 +190,21 @@ export class Api {
     return r.id;
   }
 
+  /** Registra una cuenta. Queda sin confirmar el mail y sin rol. */
   async registrarCuenta(nombre: string, mail: string, clave: string): Promise<void> {
     await this.post('/auth/registro', { nombre, mail, clave, clave2: clave });
+  }
+
+  /** Confirma el mail de una cuenta con el enlace que le llegó. */
+  async confirmarMail(mail: string): Promise<void> {
+    const token = await tokenDelMail(this.ctx, mail, 'confirmar');
+    await this.post('/auth/confirmar-mail', { token });
+  }
+
+  /** Registra una cuenta y confirma su mail: queda esperando que un administrador le asigne un rol. */
+  async crearCuentaSinRol(nombre: string, mail: string, clave: string): Promise<void> {
+    await this.registrarCuenta(nombre, mail, clave);
+    await this.confirmarMail(mail);
   }
 
   async idDeCuenta(mail: string): Promise<number> {
@@ -201,9 +214,9 @@ export class Api {
     return c.id;
   }
 
-  /** Registra una cuenta y le asigna un rol: queda lista para entrar. */
+  /** Registra una cuenta, confirma su mail y le asigna un rol: queda lista para entrar. */
   async crearCuentaConRol(nombre: string, mail: string, clave: string, rol: 'Vendedor' | 'Administrador' = 'Vendedor'): Promise<number> {
-    await this.registrarCuenta(nombre, mail, clave);
+    await this.crearCuentaSinRol(nombre, mail, clave);
     const id = await this.idDeCuenta(mail);
     await this.post(`/usuarios/${id}/rol`, { rol });
     return id;
@@ -276,25 +289,35 @@ export function fila(page: Page | Locator, texto: string): Locator {
 interface MensajeMailpit {
   ID: string;
   To: { Address: string }[];
+  Subject: string;
 }
 
-/** Espera el mail de recuperación para esa dirección y devuelve el token del enlace. */
-export async function tokenDelMail(request: APIRequestContext, para: string): Promise<string> {
+// Cada mail de la app, con lo que dice su asunto y la dirección de su enlace.
+const MAILS = {
+  recuperar: { asunto: 'crear una contraseña nueva', enlace: /\/nueva-contrasena\?token=([A-Za-z0-9_-]+)/ },
+  confirmar: { asunto: 'confirmar tu mail', enlace: /\/confirmar-mail\?token=([A-Za-z0-9_-]+)/ },
+} as const;
+
+/** Espera el último mail de ese tipo para esa dirección (por defecto, el de recuperar la contraseña) y devuelve el token del enlace. */
+export async function tokenDelMail(request: APIRequestContext, para: string, tipo: keyof typeof MAILS = 'recuperar'): Promise<string> {
+  const { asunto, enlace } = MAILS[tipo];
   let id = '';
   await expect
     .poll(
       async () => {
+        // Mailpit devuelve primero los más nuevos.
         const r = await request.get(`${URL_CORREO}/api/v1/messages`);
         const datos = (await r.json()) as { messages: MensajeMailpit[] };
-        id = datos.messages.find((m) => m.To.some((t) => t.Address.toLowerCase() === para.toLowerCase()))?.ID ?? '';
+        id =
+          datos.messages.find((m) => m.Subject.endsWith(asunto) && m.To.some((t) => t.Address.toLowerCase() === para.toLowerCase()))?.ID ?? '';
         return id;
       },
-      { message: `Esperando el mail para ${para}`, timeout: 20_000 },
+      { message: `Esperando el mail para ${para} (${tipo})`, timeout: 20_000 },
     )
     .not.toBe('');
   const r = await request.get(`${URL_CORREO}/api/v1/message/${id}`);
   const { Text } = (await r.json()) as { Text: string };
-  const enlace = Text.match(/\/nueva-contrasena\?token=([A-Za-z0-9_-]+)/);
-  expect(enlace, `El mail no tiene el enlace: ${Text}`).not.toBeNull();
-  return enlace![1]!;
+  const encontrado = Text.match(enlace);
+  expect(encontrado, `El mail no tiene el enlace: ${Text}`).not.toBeNull();
+  return encontrado![1]!;
 }

@@ -129,7 +129,7 @@ rutasResumen.get('/', async (req, res) => {
     pool,
     `SELECT (SELECT COUNT(*) FROM venta_items vi JOIN ventas v ON v.id = vi.venta_id
               WHERE vi.no_cargado AND vi.regularizado_en IS NULL AND v.anulada_en IS NULL) AS no_cargados,
-            (SELECT COUNT(*) FROM usuarios WHERE rol IS NULL AND activo) AS usuarios_sin_rol`,
+            (SELECT COUNT(*) FROM usuarios WHERE rol IS NULL AND activo AND mail_confirmado_en IS NOT NULL) AS usuarios_sin_rol`,
   );
   res.json({ noCargados: r!.no_cargados, usuariosSinRol: r!.usuarios_sin_rol });
 });

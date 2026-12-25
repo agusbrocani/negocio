@@ -21,13 +21,28 @@ vi.mock('../src/mail.js', () => ({ enviarMail }));
 usarApi();
 
 let n = 0;
-// Una cuenta nueva con rol, para las pruebas que cambian contraseñas sin tocar las de ejemplo.
-async function cuentaNueva(rol: 'Vendedor' | null = 'Vendedor') {
+// Una cuenta nueva con el mail confirmado y rol, para las pruebas que cambian contraseñas sin tocar las de ejemplo.
+async function cuentaNueva() {
   const mail = `persona${++n}-${Date.now()}@ejemplo.com`;
   const r = await cliente().post('/auth/registro', { nombre: `Persona ${n}`, mail, clave: CLAVE, clave2: CLAVE });
   expect(r.status).toBe(201);
-  if (rol) await sql('UPDATE usuarios SET rol = $2 WHERE mail = $1', [mail, rol]);
+  await sql("UPDATE usuarios SET rol = 'Vendedor', mail_confirmado_en = now() WHERE mail = $1", [mail]);
   return mail;
+}
+
+// Una cuenta recién registrada, sin confirmar, y el código del enlace que le llegó por mail.
+async function registrada(nombre = `Persona ${++n}`) {
+  const mail = `registrada${++n}-${Date.now()}@ejemplo.com`;
+  enviarMail.mockClear();
+  const r = await cliente().post('/auth/registro', { nombre, mail, clave: CLAVE, clave2: CLAVE });
+  expect(r.status).toBe(201);
+  return { mail, id: await idUsuario(mail), ...enlaceDelMail() };
+}
+
+// El cuerpo del último mail mandado y el código de su enlace.
+function enlaceDelMail() {
+  const cuerpo = enviarMail.mock.calls.at(-1)![2] as string;
+  return { cuerpo, token: /token=([\w-]+)/.exec(cuerpo)![1]! };
 }
 
 // Pide el enlace de recuperación y devuelve el token que llegó por mail.
@@ -35,8 +50,8 @@ async function pedirEnlace(mail: string) {
   enviarMail.mockClear();
   const r = await cliente().post('/auth/recuperar', { mail });
   expect(r.status).toBe(200);
-  const cuerpo = enviarMail.mock.calls[0]![2] as string;
-  return { cuerpo, token: /token=([\w-]+)/.exec(cuerpo)![1]! };
+  expect(enviarMail).toHaveBeenCalledTimes(1);
+  return enlaceDelMail();
 }
 
 describe('GET /auth/yo', () => {
@@ -113,6 +128,17 @@ describe('POST /auth/login', () => {
     const r = await cliente().post('/auth/login', { mail: SIN_ROL, clave: CLAVE });
     expect(r.status).toBe(403);
     expect(r.datos.error).toBe('Tu cuenta todavía no tiene un rol. Pedile a un administrador que te lo asigne.');
+  });
+
+  it('una cuenta que no confirmó su mail no puede entrar, y lo dice sólo con la contraseña correcta', async () => {
+    const { mail } = await registrada();
+    const r = await cliente().post('/auth/login', { mail, clave: CLAVE });
+    expect(r.status).toBe(403);
+    expect(r.datos).toEqual({ error: 'Todavía no confirmaste tu mail. Abrí el enlace que te mandamos.', mailSinConfirmar: true });
+    expect((await cliente('10.0.1.4').post('/auth/login', { mail, clave: 'otra-clave' })).status).toBe(401);
+    // Aunque un administrador ya le haya asignado un rol.
+    await sql("UPDATE usuarios SET rol = 'Vendedor' WHERE mail = $1", [mail]);
+    expect((await cliente().post('/auth/login', { mail, clave: CLAVE })).datos.mailSinConfirmar).toBe(true);
   });
 
   it('una cuenta dada de baja no puede entrar', async () => {
@@ -220,31 +246,74 @@ describe('POST /auth/registro', () => {
     ...cambios,
   });
 
-  it('crea la cuenta sin rol: tiene que esperar a que un administrador se lo asigne', async () => {
+  it('crea la cuenta sin rol y sin confirmar, y le manda por mail un enlace que vence en 24 horas', async () => {
     const d = datos();
+    enviarMail.mockClear();
     const r = await cliente().post('/auth/registro', d);
     expect(r.status).toBe(201);
-    expect(r.datos.mensaje).toBe('Cuenta creada. Un administrador te tiene que asignar un rol para que puedas entrar.');
-    expect(await unaFila('SELECT nombre, rol, activo FROM usuarios WHERE mail = $1', [d.mail])).toEqual({
+    expect(r.datos.mensaje).toBe(`Cuenta creada. Te mandamos un mail a ${d.mail} con un enlace para confirmarlo.`);
+    expect(await unaFila('SELECT nombre, rol, activo, mail_confirmado_en FROM usuarios WHERE mail = $1', [d.mail])).toEqual({
       nombre: 'Juana Pérez',
       rol: null,
       activo: true,
+      mail_confirmado_en: null,
     });
-    expect(await ultimoCambio()).toMatchObject({ tipo: 'Usuarios', descripcion: 'Se registró Juana Pérez', despues: 'Sin rol' });
-    expect((await cliente().post('/auth/login', { mail: d.mail, clave: d.clave })).status).toBe(403);
+    expect(await ultimoCambio()).toMatchObject({ tipo: 'Usuarios', descripcion: 'Se registró Juana Pérez', despues: 'Falta confirmar el mail' });
+
+    expect(enviarMail).toHaveBeenCalledTimes(1);
+    expect(enviarMail).toHaveBeenCalledWith(d.mail, 'Cerrajería Oscar: confirmar tu mail', expect.any(String));
+    const { cuerpo, token } = enlaceDelMail();
+    expect(cuerpo).toMatch(
+      /^Hola, Juana Pérez:\n\nPara confirmar tu mail y terminar de crear tu cuenta, abrí este enlace:\nhttp:\/\/127\.0\.0\.1:\d+\/confirmar-mail\?token=[\w-]+\n\n/,
+    );
+    expect(cuerpo).toContain('El enlace vence en 24 horas. Si no creaste una cuenta, ignorá este mail.');
+    const c = await unaFila(
+      `SELECT c.usuario_id, c.usada_en, c.expira_en BETWEEN now() + interval '23 hours 59 minutes' AND now() + interval '24 hours 1 minute' AS un_dia
+         FROM confirmaciones c JOIN usuarios u ON u.id = c.usuario_id WHERE u.mail = $1`,
+      [d.mail],
+    );
+    expect(c).toEqual({ usuario_id: await idUsuario(d.mail), usada_en: null, un_dia: true });
+    // En la base queda el hash del código, no el código.
+    expect(await sql('SELECT 1 FROM confirmaciones WHERE token_hash = $1', [token])).toHaveLength(0);
+    expect((await cliente().post('/auth/login', { mail: d.mail, clave: d.clave })).datos.mailSinConfirmar).toBe(true);
   });
 
-  it('la primera cuenta (sin ningún administrador activo) queda como Administrador', async () => {
+  it('con APP_URL configurada, el enlace usa esa dirección', async () => {
+    const anterior = config.appUrl;
+    config.appUrl = 'https://caja.ejemplo.com.ar';
+    try {
+      await cliente().post('/auth/registro', datos());
+      expect(enlaceDelMail().cuerpo).toContain('https://caja.ejemplo.com.ar/confirmar-mail?token=');
+    } finally {
+      config.appUrl = anterior;
+    }
+  });
+
+  it('aunque no haya ningún administrador, la cuenta nace sin rol: el rol se decide al confirmar el mail', async () => {
     await sql("UPDATE usuarios SET activo = FALSE WHERE rol = 'Administrador'");
     try {
-      const d = datos({ nombre: 'Primera' });
-      const r = await cliente().post('/auth/registro', d);
-      expect(r.datos.mensaje).toBe('Cuenta creada. Como es la primera, quedó como Administrador y ya podés entrar.');
-      expect(await ultimoCambio()).toMatchObject({ despues: 'Administrador' });
-      expect((await cliente().post('/auth/login', { mail: d.mail, clave: d.clave })).status).toBe(200);
+      const d = datos();
+      await cliente().post('/auth/registro', d);
+      expect(await unaFila('SELECT rol FROM usuarios WHERE mail = $1', [d.mail])).toEqual({ rol: null });
     } finally {
-      await sql("UPDATE usuarios SET activo = TRUE, rol = CASE WHEN nombre = 'Primera' THEN 'Vendedor' ELSE rol END WHERE rol = 'Administrador' OR nombre = 'Primera'");
+      await sql("UPDATE usuarios SET activo = TRUE WHERE rol = 'Administrador'");
     }
+  });
+
+  it('si no se puede mandar el mail, la cuenta queda creada y lo dice para que pida otro enlace', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    enviarMail.mockRejectedValueOnce(new Error('SMTP caído'));
+    const d = datos();
+    const r = await cliente().post('/auth/registro', d);
+    expect(r.status).toBe(502);
+    expect(r.datos).toEqual({
+      error: 'La cuenta quedó creada, pero no se pudo enviar el mail para confirmarla. Probá mandarlo de nuevo.',
+      cuentaCreada: true,
+    });
+    expect(await unaFila('SELECT mail_confirmado_en FROM usuarios WHERE mail = $1', [d.mail])).toEqual({ mail_confirmado_en: null });
+    enviarMail.mockClear();
+    expect((await cliente().post('/auth/reenviar-confirmacion', { mail: d.mail })).status).toBe(200);
+    expect(enviarMail).toHaveBeenCalledWith(d.mail, 'Cerrajería Oscar: confirmar tu mail', expect.any(String));
   });
 
   it.each([
@@ -256,10 +325,12 @@ describe('POST /auth/registro', () => {
     [{ mail: 'Vendedor@Ejemplo.com' }, 409, 'Ya hay una cuenta con ese mail.'],
     [{ clave2: 'otra-clave' }, 400, 'Las contraseñas no coinciden.'],
     [{ clave: 'corta', clave2: 'corta' }, 400, 'La contraseña tiene que tener al menos 8 caracteres.'],
-  ])('valida los datos (%j)', async (cambios, status, error) => {
+  ])('valida los datos (%j) sin mandar ningún mail', async (cambios, status, error) => {
+    enviarMail.mockClear();
     const r = await cliente().post('/auth/registro', datos(cambios));
     expect(r.status).toBe(status);
     expect(r.datos.error).toBe(error);
+    expect(enviarMail).not.toHaveBeenCalled();
   });
 
   it('sin datos JSON pide completar todo', async () => {
@@ -286,6 +357,143 @@ describe('POST /auth/registro', () => {
     } finally {
       await quitar();
     }
+  });
+});
+
+describe('POST /auth/confirmar-mail', () => {
+  const confirmar = (token: unknown) => cliente().post('/auth/confirmar-mail', { token });
+
+  it('confirma el mail con el enlace, lo anota y la cuenta espera que un administrador le asigne un rol', async () => {
+    const { mail, id, token } = await registrada('Confirma Pérez');
+    const r = await confirmar(token);
+    expect(r.status).toBe(200);
+    expect(r.datos).toEqual({ mensaje: 'Mail confirmado. Un administrador te tiene que asignar un rol para que puedas entrar.' });
+    const u = await unaFila('SELECT rol, mail_confirmado_en FROM usuarios WHERE id = $1', [id]);
+    expect(u.rol).toBeNull();
+    expect(Math.abs(Date.now() - new Date(u.mail_confirmado_en as string).getTime())).toBeLessThan(60_000);
+    expect(await unaFila('SELECT usada_en IS NOT NULL AS usada FROM confirmaciones WHERE usuario_id = $1', [id])).toEqual({ usada: true });
+    expect(await ultimoCambio()).toMatchObject({ usuario_id: id, tipo: 'Usuarios', descripcion: 'Confirmó su mail', despues: 'Sin rol', entidad: 'usuario', entidad_id: id });
+    const login = await cliente().post('/auth/login', { mail, clave: CLAVE });
+    expect(login.datos.error).toBe('Tu cuenta todavía no tiene un rol. Pedile a un administrador que te lo asigne.');
+  });
+
+  it('si un administrador ya le había asignado un rol, lo mantiene y ya puede entrar', async () => {
+    const { mail, id, token } = await registrada();
+    await sql("UPDATE usuarios SET rol = 'Vendedor' WHERE id = $1", [id]);
+    expect((await confirmar(token)).datos).toEqual({ mensaje: 'Mail confirmado. Ya podés iniciar sesión.' });
+    expect(await unaFila('SELECT rol FROM usuarios WHERE id = $1', [id])).toEqual({ rol: 'Vendedor' });
+    expect(await ultimoCambio()).toMatchObject({ descripcion: 'Confirmó su mail', despues: 'Vendedor' });
+    expect((await cliente().post('/auth/login', { mail, clave: CLAVE })).status).toBe(200);
+  });
+
+  it('la primera cuenta que confirma su mail, sin ningún administrador activo y confirmado, queda como Administrador', async () => {
+    const primera = await registrada();
+    const segunda = await registrada();
+    // Un administrador que no confirmó su mail no cuenta: no puede entrar a asignar roles.
+    const sinConfirmar = await registrada();
+    await sql("UPDATE usuarios SET activo = FALSE WHERE rol = 'Administrador'");
+    await sql("UPDATE usuarios SET rol = 'Administrador' WHERE id = $1", [sinConfirmar.id]);
+    try {
+      const r = await confirmar(primera.token);
+      expect(r.datos).toEqual({ mensaje: 'Mail confirmado. Como es la primera cuenta, quedó como Administrador y ya podés entrar.' });
+      expect(await ultimoCambio()).toMatchObject({ usuario_id: primera.id, descripcion: 'Confirmó su mail', despues: 'Administrador' });
+      expect((await cliente().post('/auth/login', { mail: primera.mail, clave: CLAVE })).datos.usuario.rol).toBe('Administrador');
+      // Ya hay un administrador: la siguiente queda sin rol.
+      expect((await confirmar(segunda.token)).datos.mensaje).toBe('Mail confirmado. Un administrador te tiene que asignar un rol para que puedas entrar.');
+      expect(await unaFila('SELECT rol FROM usuarios WHERE id = $1', [segunda.id])).toEqual({ rol: null });
+    } finally {
+      await sql('UPDATE usuarios SET activo = FALSE, rol = NULL WHERE id = ANY($1)', [[primera.id, sinConfirmar.id]]);
+      await sql("UPDATE usuarios SET activo = TRUE WHERE rol = 'Administrador'");
+    }
+  });
+
+  it('abrir otra vez el enlace de un mail ya confirmado no es un error, aunque haya vencido', async () => {
+    const { id, token } = await registrada();
+    await confirmar(token);
+    const antes = (await ultimoCambio()).id;
+    expect((await confirmar(token)).datos).toEqual({
+      mensaje: 'Tu mail ya estaba confirmado. Un administrador te tiene que asignar un rol para que puedas entrar.',
+    });
+    await sql("UPDATE usuarios SET rol = 'Vendedor' WHERE id = $1", [id]);
+    await sql("UPDATE confirmaciones SET expira_en = now() - interval '1 second' WHERE usuario_id = $1", [id]);
+    expect((await confirmar(token)).datos).toEqual({ mensaje: 'Tu mail ya estaba confirmado. Ya podés iniciar sesión.' });
+    expect((await ultimoCambio()).id).toBe(antes);
+  });
+
+  it('con un enlace nuevo, los anteriores siguen sirviendo hasta que vencen', async () => {
+    const { mail, id, token } = await registrada();
+    await cliente().post('/auth/reenviar-confirmacion', { mail });
+    const nuevo = enlaceDelMail().token;
+    expect(nuevo).not.toBe(token);
+    expect((await confirmar(token)).datos.mensaje).toMatch(/^Mail confirmado\./);
+    expect(await unaFila('SELECT COUNT(*) AS n FROM confirmaciones WHERE usuario_id = $1 AND usada_en IS NULL', [id])).toEqual({ n: 1 });
+  });
+
+  it('un enlace vencido, inventado o de una cuenta dada de baja no sirve, y no confirma nada', async () => {
+    const vencido = await registrada();
+    await sql("UPDATE confirmaciones SET expira_en = now() - interval '1 second' WHERE usuario_id = $1", [vencido.id]);
+    const deBaja = await registrada();
+    await sql('UPDATE usuarios SET activo = FALSE WHERE id = $1', [deBaja.id]);
+    for (const token of [vencido.token, deBaja.token, 'esto-no-es-un-token', '', 5, undefined]) {
+      const r = await confirmar(token);
+      expect(r.status, String(token)).toBe(400);
+      expect(r.datos).toEqual({ error: 'El enlace ya no sirve. Pedí uno nuevo.', enlaceVencido: true });
+    }
+    expect((await cliente().crudo('POST', '/auth/confirmar-mail', { cuerpo: '' })).status).toBe(400);
+    expect(await sql('SELECT 1 FROM usuarios WHERE id = ANY($1) AND mail_confirmado_en IS NOT NULL', [[vencido.id, deBaja.id]])).toHaveLength(0);
+  });
+
+  it('si no se puede anotar, el mail queda sin confirmar y el enlace sigue sirviendo', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { id, token } = await registrada();
+    const quitar = await fallarAlEscribir('registro', '23514');
+    try {
+      expect((await confirmar(token)).status).toBe(500);
+    } finally {
+      await quitar();
+    }
+    expect(await unaFila('SELECT mail_confirmado_en FROM usuarios WHERE id = $1', [id])).toEqual({ mail_confirmado_en: null });
+    expect((await confirmar(token)).datos.mensaje).toMatch(/^Mail confirmado\./);
+  });
+});
+
+describe('POST /auth/reenviar-confirmacion', () => {
+  it('a una cuenta sin confirmar le manda un enlace nuevo', async () => {
+    const { mail, token } = await registrada();
+    enviarMail.mockClear();
+    const r = await cliente().post('/auth/reenviar-confirmacion', { mail: `  ${mail.toUpperCase()} ` });
+    expect(r.datos).toEqual({ mensaje: 'Si hay una cuenta sin confirmar con ese mail, te mandamos un enlace nuevo.' });
+    expect(enviarMail).toHaveBeenCalledWith(mail, 'Cerrajería Oscar: confirmar tu mail', expect.any(String));
+    const nuevo = enlaceDelMail().token;
+    expect(nuevo).not.toBe(token);
+    expect((await cliente().post('/auth/confirmar-mail', { token: nuevo })).datos.mensaje).toMatch(/^Mail confirmado\./);
+  });
+
+  it('no dice si el mail existe: a una cuenta inexistente, confirmada o dada de baja no le manda nada', async () => {
+    const deBaja = await registrada();
+    await sql('UPDATE usuarios SET activo = FALSE WHERE id = $1', [deBaja.id]);
+    for (const mail of ['nadie@ejemplo.com', VENDEDOR, deBaja.mail]) {
+      enviarMail.mockClear();
+      const r = await cliente().post('/auth/reenviar-confirmacion', { mail });
+      expect(r.datos).toEqual({ mensaje: 'Si hay una cuenta sin confirmar con ese mail, te mandamos un enlace nuevo.' });
+      expect(enviarMail).not.toHaveBeenCalled();
+    }
+  });
+
+  it('pide el mail', async () => {
+    const r = await cliente().post('/auth/reenviar-confirmacion', { mail: ' ' });
+    expect(r.status).toBe(400);
+    expect(r.datos.error).toBe('Ingresá el mail.');
+    expect((await cliente().crudo('POST', '/auth/reenviar-confirmacion', { cuerpo: '' })).status).toBe(400);
+  });
+
+  it('si no se puede mandar el mail, lo dice', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { mail } = await registrada();
+    enviarMail.mockRejectedValueOnce(new Error('SMTP caído'));
+    const r = await cliente().post('/auth/reenviar-confirmacion', { mail });
+    expect(r.status).toBe(502);
+    expect(r.datos.error).toBe('No se pudo enviar el mail. Intentá de nuevo.');
   });
 });
 

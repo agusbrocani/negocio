@@ -110,6 +110,7 @@ describe('migrar', () => {
       expect(log.mock.calls).toEqual([
         ['Migración aplicada:', '001_inicial.sql'],
         ['Migración aplicada:', '002_fnbc.sql'],
+        ['Migración aplicada:', '003_confirmar_mail.sql'],
       ]);
       const tablas = await db.todos(db.pool, "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1");
       expect(tablas.map((t) => t.tablename)).toEqual(
@@ -118,7 +119,11 @@ describe('migrar', () => {
       log.mockClear();
       await db.migrar();
       expect(log).not.toHaveBeenCalled();
-      expect(await db.todos(db.pool, 'SELECT nombre FROM migraciones ORDER BY nombre')).toEqual([{ nombre: '001_inicial.sql' }, { nombre: '002_fnbc.sql' }]);
+      expect(await db.todos(db.pool, 'SELECT nombre FROM migraciones ORDER BY nombre')).toEqual([
+        { nombre: '001_inicial.sql' },
+        { nombre: '002_fnbc.sql' },
+        { nombre: '003_confirmar_mail.sql' },
+      ]);
     } finally {
       await db.pool.end();
       await borrarBase(nombre);

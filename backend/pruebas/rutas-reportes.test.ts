@@ -124,6 +124,8 @@ describe('Registro de Cambios', () => {
 
 describe('GET /resumen (avisos del menú)', () => {
   it('al administrador le dice cuántos ítems no cargados y cuántas cuentas sin rol hay', async () => {
+    // Una cuenta que no confirmó su mail todavía no espera un rol.
+    await sql("INSERT INTO usuarios (nombre, mail, clave_hash) VALUES ('Sin confirmar', 'sin-confirmar@ejemplo.com', 'x')");
     // Los 3 de los datos de ejemplo y la funda vendida en junio.
     expect((await (await comoAdmin()).get('/resumen')).datos).toEqual({ noCargados: 4, usuariosSinRol: 1 });
   });

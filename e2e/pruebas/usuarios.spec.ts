@@ -9,7 +9,7 @@ test.describe('Usuarios', () => {
     const id = unico();
     const nombre = `Cuenta que espera ${id}`;
     const mail = `espera-${id}@ejemplo.com`;
-    await api.registrarCuenta(nombre, mail, 'clave-espera-1');
+    await api.crearCuentaSinRol(nombre, mail, 'clave-espera-1');
 
     await page.goto('/venta');
     await expect(page.getByRole('link', { name: /^Usuarios \d+ pendientes$/ })).toBeVisible();
@@ -33,6 +33,25 @@ test.describe('Usuarios', () => {
     await f.getByLabel(`Rol de ${nombre}`).selectOption('Vendedor');
     await expect(aviso(page, 'Rol asignado')).toBeVisible();
     await expect(f.getByLabel(`Rol de ${nombre}`)).toHaveValue('Vendedor');
+  });
+
+  test('una cuenta que no confirmó su mail figura en la lista y todavía no espera un rol', async ({ page, api }) => {
+    const id = unico();
+    const nombre = `Cuenta sin confirmar ${id}`;
+    const mail = `sin-confirmar-${id}@ejemplo.com`;
+    await api.registrarCuenta(nombre, mail, 'clave-sin-confirmar-1');
+
+    await page.goto('/usuarios');
+    const f = fila(page, mail);
+    await expect(f).toContainText('Sin rol');
+    await expect(f).toContainText('Falta confirmar el mail');
+    await expect(page.getByText(`${nombre} espera un rol`)).toHaveCount(0);
+
+    // Cuando confirma su mail, pasa a esperar un rol.
+    await api.confirmarMail(mail);
+    await page.reload();
+    await expect(page.getByText(`${nombre} espera un rol`)).toBeVisible();
+    await expect(fila(page, mail)).toHaveCount(0);
   });
 
   test('da de baja una cuenta, que ya no puede entrar, y la reactiva', async ({ page, api, request }) => {
