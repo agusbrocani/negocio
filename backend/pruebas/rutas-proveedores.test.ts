@@ -19,8 +19,18 @@ describe('GET /proveedores', () => {
     const r = await vendedor.get('/proveedores');
     expect(r.status).toBe(200);
     const mayorista = r.datos.find((p: { nombre: string }) => p.nombre === MAYORISTA);
-    expect(mayorista).toMatchObject({ forma_pedido: 'WhatsApp', ganancia: 100, activo: true, ordenes_pendientes: 1 });
+    expect(mayorista).toMatchObject({ forma_pedido: 'WhatsApp', activo: true, ordenes_pendientes: 1 });
     expect(r.datos.find((p: { nombre: string }) => p.nombre === REPUESTOS).ordenes_pendientes).toBe(1);
+  });
+
+  it('la ganancia de cada proveedor sólo le llega al administrador', async () => {
+    const id = await idProveedor(MAYORISTA);
+    const vendedor = await comoVendedor();
+    for (const p of (await vendedor.get('/proveedores')).datos) expect(p).not.toHaveProperty('ganancia');
+    expect((await vendedor.get(`/proveedores/${id}`)).datos).not.toHaveProperty('ganancia');
+    const admin = await comoAdmin();
+    expect((await admin.get('/proveedores')).datos.find((p: { id: number }) => p.id === id)).toMatchObject({ ganancia: 100 });
+    expect((await admin.get(`/proveedores/${id}`)).datos).toMatchObject({ ganancia: 100 });
   });
 
   it('muestra uno o avisa que no existe', async () => {

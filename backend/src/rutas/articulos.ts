@@ -74,10 +74,7 @@ rutasArticulos.get('/buscar', async (req, res) => {
       LIMIT $${n}`,
     params,
   );
-  if (esAdmin(req)) return void res.json(filas);
-  // Buscando para la orden de compra de un proveedor, el Vendedor ve el costo: con él se calcula el total estimado,
-  // igual que en los faltantes (Gestionar Órdenes de Compra, A4). La ganancia sigue siendo sólo para el Administrador.
-  res.json(proveedorId ? filas.map(({ ganancia: _g, ...resto }) => resto) : sinCostos(filas));
+  res.json(esAdmin(req) ? filas : sinCostos(filas));
 });
 
 // Botones de Registrar Venta: los marcados, primero los más vendidos en los últimos 90 días.

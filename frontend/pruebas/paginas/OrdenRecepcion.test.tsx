@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { OrdenRecepcion } from '../../src/paginas/OrdenRecepcion';
 import { apiFalsa, enEspera, type Manejador, type PedidoFalso } from '../ayuda/api-falsa';
 import { itemOrden, ordenDetalle } from '../ayuda/datos-articulos';
-import { renderizarPagina, ubicacion } from '../ayuda/renderizar';
+import { renderizarPagina, ubicacion, VENDEDOR } from '../ayuda/renderizar';
 
 const YALE = itemOrden({ articulo_id: 10, nombre: 'Llave Yale', codigo: 'LS-10', pedida: 10, recibida: 4, costo: 1000 });
 // Ya llegó de más en una recepción anterior: no sigue pendiente nada.
@@ -12,8 +12,8 @@ const CERRADURA = itemOrden({ articulo_id: 12, nombre: 'Cerradura Prive', codigo
 const ORDEN = ordenDetalle({ id: 7, proveedor: 'Llaves Sur', pidio: 'Oscar', creada_en: '2025-03-10T10:00:00', items: [YALE, CANDADO, CERRADURA] });
 const EXCESO = { error: 'Llegó más de lo pedido. ¿Está bien?', exceso: [{ nombre: 'Llave Yale', pendiente: 6, llego: 8 }] };
 
-function mostrar(api: Record<string, Manejador> = {}) {
-  return renderizarPagina(<OrdenRecepcion />, { ruta: '/ordenes/7', patron: '/ordenes/:id', api: { 'GET /ordenes/7': { datos: ORDEN }, ...api } });
+function mostrar(api: Record<string, Manejador> = {}, usuario = undefined as typeof VENDEDOR | undefined) {
+  return renderizarPagina(<OrdenRecepcion />, { ruta: '/ordenes/7', patron: '/ordenes/:id', usuario, api: { 'GET /ordenes/7': { datos: ORDEN }, ...api } });
 }
 
 const llego = (nombre: string) => screen.getByLabelText(`Llegó ahora de ${nombre}`);
@@ -383,7 +383,20 @@ describe('Registrar recepción de una orden', () => {
   });
 
   describe('orden cerrada', () => {
-    it('una orden RECIBIDA sólo se ve, con el costo de cada artículo', async () => {
+    it('el vendedor ve la orden cerrada sin la columna de costo', async () => {
+      // La API no le manda los costos al vendedor.
+      const sinCostos = ORDEN.items.map(({ costo: _c, ...i }) => i);
+      mostrar({ 'GET /ordenes/7': { datos: { ...ORDEN, items: sinCostos, estado: 'RECIBIDA', cerrada_en: '2025-03-12T18:00:00' } } }, VENDEDOR);
+      expect(await screen.findByText('RECIBIDA')).toBeInTheDocument();
+      expect(screen.getAllByRole('columnheader').map((c) => c.textContent)).toEqual(['Artículo', 'Código', 'Pedido', 'Recibido']);
+      expect(filas()).toEqual([
+        ['Llave Yale', 'LS-10', '10', '4'],
+        ['Candado 40', '—', '2', '3'],
+        ['Cerradura Prive', 'CN-1', '5', '0'],
+      ]);
+    });
+
+    it('una orden RECIBIDA sólo se ve, y el administrador ve el costo de cada artículo', async () => {
       const { persona } = mostrar({ 'GET /ordenes/7': { datos: { ...ORDEN, estado: 'RECIBIDA', cerrada_en: '2025-03-12T18:00:00' } } });
       expect(await screen.findByText('RECIBIDA')).toBeInTheDocument();
       expect(screen.getByText(/^La pidió/)).toHaveTextContent('La pidió Oscar el 10/03/2025 · Cerrada el 12/03/2025');

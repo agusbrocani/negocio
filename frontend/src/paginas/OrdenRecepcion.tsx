@@ -4,6 +4,7 @@ import { api, ErrorApi, mensajeDe, useDatos } from '../api';
 import { useAvisar } from '../avisos';
 import { AvisoError, Cargando, Confirmar, ErrorCarga, EtiquetaEstado, Modal } from '../componentes/comunes';
 import { fechaCorta, leerEntero, plata } from '../formato';
+import { useSesion } from '../sesion';
 import type { OrdenDetalle } from '../tipos';
 
 interface Exceso {
@@ -17,6 +18,8 @@ export function OrdenRecepcion() {
   const { id } = useParams();
   const navegar = useNavigate();
   const avisar = useAvisar();
+  // El costo es sólo para el Administrador: al Vendedor la API no se lo manda.
+  const { esAdmin } = useSesion();
   const orden = useDatos<OrdenDetalle>(`/ordenes/${id}`);
   const [llego, setLlego] = useState<Record<number, string>>({});
   const [error, setError] = useState('');
@@ -116,7 +119,7 @@ export function OrdenRecepcion() {
                   <th className="num">Sigue pendiente</th>
                 </>
               ) : (
-                <th className="num">Costo</th>
+                esAdmin && <th className="num">Costo</th>
               )}
             </tr>
           </thead>
@@ -150,7 +153,7 @@ export function OrdenRecepcion() {
                       <td className="num">{sigue}</td>
                     </>
                   ) : (
-                    <td className="num">{plata(i.costo) || '—'}</td>
+                    esAdmin && <td className="num">{plata(i.costo) || '—'}</td>
                   )}
                 </tr>
               );

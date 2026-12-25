@@ -52,6 +52,15 @@ describe('GET /ordenes/faltantes', () => {
   it('pide el proveedor', async () => {
     expect((await (await comoVendedor()).get('/ordenes/faltantes')).status).toBe(404);
   });
+
+  it('al vendedor no le manda el costo; al administrador, sí', async () => {
+    const ruta = `/ordenes/faltantes?proveedor_id=${await idProveedor(MAYORISTA)}`;
+    const vendedor = await (await comoVendedor()).get(ruta);
+    expect(vendedor.datos.length).toBeGreaterThan(0);
+    for (const f of vendedor.datos) expect(f).not.toHaveProperty('costo');
+    const admin = await (await comoAdmin()).get(ruta);
+    expect(admin.datos.find((f: { codigo: string }) => f.codigo === 'CA-40')).toMatchObject({ costo: 4750 });
+  });
 });
 
 describe('GET /ordenes/:id', () => {
@@ -59,10 +68,16 @@ describe('GET /ordenes/:id', () => {
     const { vendedor, id } = await ordenNueva([['202', 2]]);
     const r = await vendedor.get(`/ordenes/${id}`);
     expect(r.datos).toMatchObject({ id, estado: 'PENDIENTE', proveedor: MAYORISTA, forma_pedido: 'WhatsApp', pidio: 'Vendedor de ejemplo' });
-    // El cilindro ya tenía 6 pedidos en otra orden pendiente.
+    // El cilindro ya tenía 6 pedidos en otra orden pendiente. El vendedor no recibe el costo.
     expect(r.datos.items).toEqual([
-      { articulo_id: await idArticulo('202'), nombre: 'Cilindro', codigo: 'CI-60', pedida: 2, recibida: 0, costo: 7500, stock: 9, minimo: 10, ya_pedido_otras: 6 },
+      { articulo_id: await idArticulo('202'), nombre: 'Cilindro', codigo: 'CI-60', pedida: 2, recibida: 0, stock: 9, minimo: 10, ya_pedido_otras: 6 },
     ]);
+  });
+
+  it('al administrador le muestra también el costo de cada ítem', async () => {
+    const { id } = await ordenNueva([['202', 2]]);
+    const r = await (await comoAdmin()).get(`/ordenes/${id}`);
+    expect(r.datos.items).toEqual([expect.objectContaining({ codigo: 'CI-60', costo: 7500 })]);
   });
 
   it('una orden que no existe da 404', async () => {

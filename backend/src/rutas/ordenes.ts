@@ -2,7 +2,7 @@ import { Router } from 'express';
 import type pg from 'pg';
 import { z } from 'zod';
 import { anotar } from '../auditoria.js';
-import { quien } from '../auth.js';
+import { esAdmin, quien } from '../auth.js';
 import { pool, todos, tx, uno, type Fila } from '../db.js';
 import { falla, idParam, leer } from '../util.js';
 
@@ -17,6 +17,9 @@ const FALTA = `a.activo AND a.tipo = 'Producto' AND a.descuenta_de_id IS NULL AN
 
 // Cantidad sugerida: reponer hasta el doble del mínimo, sin contar lo que ya está pedido.
 const sugerida = (f: Fila) => Math.max(0, 2 * f.minimo - f.stock - f.ya_pedido);
+
+// El Vendedor no recibe costos: el total estimado se lo calcula la API (ver /total-estimado).
+const sinCosto = ({ costo: _c, ...resto }: Fila): Fila => resto;
 
 rutasOrdenes.get('/', async (_req, res) => {
   const ordenes = await todos(
@@ -44,7 +47,8 @@ rutasOrdenes.get('/faltantes', async (req, res) => {
       ORDER BY a.nombre`,
     [proveedorId],
   );
-  res.json(filas.map((f) => ({ ...f, sugerida: sugerida(f) })));
+  const conSugerida = filas.map((f) => ({ ...f, sugerida: sugerida(f) }));
+  res.json(esAdmin(req) ? conSugerida : conSugerida.map(sinCosto));
 });
 
 rutasOrdenes.get('/:id', async (req, res) => {
@@ -65,6 +69,7 @@ rutasOrdenes.get('/:id', async (req, res) => {
       WHERE oi.orden_id = $1 ORDER BY a.nombre`,
     [id],
   );
+  if (!esAdmin(req)) o.items = o.items.map(sinCosto);
   res.json(o);
 });
 

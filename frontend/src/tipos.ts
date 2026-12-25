@@ -73,7 +73,8 @@ export interface Proveedor {
   forma_pedido: string;
   telefono: string;
   mail: string;
-  ganancia: number | null;
+  // Sólo le llega al Administrador.
+  ganancia?: number | null;
   columnas: { codigo: string; descripcion: string; costo: string } | null;
   activo: boolean;
   ordenes_pendientes: number;
@@ -137,7 +138,8 @@ export interface OrdenDetalle {
     codigo: string;
     pedida: number;
     recibida: number;
-    costo: number | null;
+    // Sólo le llega al Administrador.
+    costo?: number | null;
     stock: number;
     minimo: number;
     ya_pedido_otras: number;
@@ -151,7 +153,8 @@ export interface Faltante {
   stock: number;
   minimo: number;
   ya_pedido: number;
-  costo: number | null;
+  // Sólo le llega al Administrador.
+  costo?: number | null;
   sugerida: number;
 }
 

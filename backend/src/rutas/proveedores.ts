@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { anotar } from '../auditoria.js';
-import { quien, soloAdmin, type UsuarioSesion } from '../auth.js';
-import { pool, todos, tx, uno } from '../db.js';
+import { esAdmin, quien, soloAdmin, type UsuarioSesion } from '../auth.js';
+import { pool, todos, tx, uno, type Fila } from '../db.js';
 import { falla, idParam, leer } from '../util.js';
 
 export const rutasProveedores = Router();
@@ -14,14 +14,18 @@ const SELECT_PROVEEDOR = `
          (SELECT COUNT(*) FROM ordenes o WHERE o.proveedor_id = p.id AND o.estado = 'PENDIENTE') AS ordenes_pendientes
     FROM proveedores p`;
 
-rutasProveedores.get('/', async (_req, res) => {
-  res.json(await todos(pool, `${SELECT_PROVEEDOR} ORDER BY p.activo DESC, p.nombre`));
+// La ganancia del proveedor es sólo para el Administrador.
+const sinGanancia = ({ ganancia: _g, ...resto }: Fila): Fila => resto;
+
+rutasProveedores.get('/', async (req, res) => {
+  const filas = await todos(pool, `${SELECT_PROVEEDOR} ORDER BY p.activo DESC, p.nombre`);
+  res.json(esAdmin(req) ? filas : filas.map(sinGanancia));
 });
 
 rutasProveedores.get('/:id', async (req, res) => {
   const p = await uno(pool, `${SELECT_PROVEEDOR} WHERE p.id = $1`, [idParam(req.params.id)]);
   if (!p) throw falla(404, 'Ese proveedor no existe.');
-  res.json(p);
+  res.json(esAdmin(req) ? p : sinGanancia(p));
 });
 
 const esquemaProveedor = z.object({

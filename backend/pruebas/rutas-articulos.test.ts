@@ -117,10 +117,11 @@ describe('GET /articulos/buscar (para vender)', () => {
     expect(r.datos[1].codigo_proveedor).toBeNull();
   });
 
-  it('para la orden de compra de un proveedor, el vendedor ve el costo pero no la ganancia', async () => {
+  it('tampoco para la orden de compra de un proveedor le manda al vendedor el costo ni la ganancia', async () => {
     const vendedor = await comoVendedor();
     const r = await vendedor.get(`/articulos/buscar?q=303&productos=1&proveedor_id=${await idProveedor(REPUESTOS)}`);
-    expect(r.datos[0]).toMatchObject({ codigo: '303', costo: 17500 });
+    expect(r.datos[0]).toMatchObject({ codigo: '303', codigo_proveedor: 'LC-0480' });
+    expect(r.datos[0]).not.toHaveProperty('costo');
     expect(r.datos[0]).not.toHaveProperty('ganancia');
   });
 
