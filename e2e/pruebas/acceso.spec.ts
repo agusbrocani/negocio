@@ -1,4 +1,4 @@
-import { ADMIN, CLAVE_DEMO, VENDEDOR, aviso, entrar, entrarPorPantalla, expect, test, tokenDelMail, unico } from './utiles';
+import { ADMIN, CLAVE_DEMO, VENDEDOR, aviso, entrar, entrarPorPantalla, esperarMail, expect, test, tokenDelMail, unico } from './utiles';
 
 test.describe('Iniciar y cerrar sesión', () => {
   test('muestra un error si faltan datos o si el mail o la contraseña no son correctos', async ({ page }) => {
@@ -178,7 +178,7 @@ test.describe('Registrarse', () => {
 });
 
 test.describe('Contraseñas', () => {
-  test('recupera la contraseña con el enlace del mail y el enlace usado ya no sirve', async ({ page, api, request }) => {
+  test('recupera la contraseña con el último enlace del mail, avisa del cambio y el enlace usado ya no sirve', async ({ page, api, request }) => {
     const id = unico();
     const mail = `recupera-${id}@ejemplo.com`;
     await api.crearCuentaConRol(`Persona que olvidó ${id}`, mail, 'clave-vieja-123');
@@ -192,7 +192,18 @@ test.describe('Contraseñas', () => {
     await page.getByRole('button', { name: 'Enviar enlace' }).click();
     await expect(page.getByText('Si hay una cuenta con ese mail, te mandamos un enlace.')).toBeVisible();
 
-    const token = await tokenDelMail(request, mail);
+    const primero = await tokenDelMail(request, mail);
+
+    // Si pide otro enlace, el primero deja de servir.
+    await page.goto('/recuperar');
+    await page.getByLabel('Mail').fill(mail);
+    await page.getByRole('button', { name: 'Enviar enlace' }).click();
+    await expect(page.getByText('Si hay una cuenta con ese mail, te mandamos un enlace.')).toBeVisible();
+    let token = primero;
+    await expect.poll(async () => (token = await tokenDelMail(request, mail))).not.toBe(primero);
+    await page.goto(`/nueva-contrasena?token=${primero}`);
+    await expect(page.getByRole('alert')).toHaveText('El enlace ya no sirve. Pedí uno nuevo.');
+
     await page.goto(`/nueva-contrasena?token=${token}`);
     await expect(page.getByRole('heading', { name: 'Crear contraseña nueva' })).toBeVisible();
     await expect(page.getByText('Llegaste desde el enlace del mail. El enlace sirve una sola vez.')).toBeVisible();
@@ -205,6 +216,7 @@ test.describe('Contraseñas', () => {
     await page.getByLabel('Repetir contraseña nueva').fill('clave-recuperada-1');
     await page.getByRole('button', { name: 'Guardar contraseña' }).click();
     await expect(page.getByText('Contraseña guardada. Ya podés iniciar sesión.')).toBeVisible();
+    expect(await esperarMail(request, mail, 'se cambió tu contraseña')).toContain('Se acaba de cambiar la contraseña de tu cuenta.');
 
     await page.getByRole('link', { name: 'Ir a Iniciar Sesión' }).click();
     await entrarPorPantalla(page, mail, 'clave-vieja-123');

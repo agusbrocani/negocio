@@ -298,9 +298,8 @@ const MAILS = {
   confirmar: { asunto: 'confirmar tu mail', enlace: /\/confirmar-mail\?token=([A-Za-z0-9_-]+)/ },
 } as const;
 
-/** Espera el último mail de ese tipo para esa dirección (por defecto, el de recuperar la contraseña) y devuelve el token del enlace. */
-export async function tokenDelMail(request: APIRequestContext, para: string, tipo: keyof typeof MAILS = 'recuperar'): Promise<string> {
-  const { asunto, enlace } = MAILS[tipo];
+/** Espera el último mail para esa dirección cuyo asunto termina con ese texto y devuelve lo que dice. */
+export async function esperarMail(request: APIRequestContext, para: string, asunto: string): Promise<string> {
   let id = '';
   await expect
     .poll(
@@ -312,12 +311,18 @@ export async function tokenDelMail(request: APIRequestContext, para: string, tip
           datos.messages.find((m) => m.Subject.endsWith(asunto) && m.To.some((t) => t.Address.toLowerCase() === para.toLowerCase()))?.ID ?? '';
         return id;
       },
-      { message: `Esperando el mail para ${para} (${tipo})`, timeout: 20_000 },
+      { message: `Esperando el mail "${asunto}" para ${para}`, timeout: 20_000 },
     )
     .not.toBe('');
   const r = await request.get(`${URL_CORREO}/api/v1/message/${id}`);
-  const { Text } = (await r.json()) as { Text: string };
-  const encontrado = Text.match(enlace);
-  expect(encontrado, `El mail no tiene el enlace: ${Text}`).not.toBeNull();
+  return ((await r.json()) as { Text: string }).Text;
+}
+
+/** Espera el último mail de ese tipo para esa dirección (por defecto, el de recuperar la contraseña) y devuelve el token del enlace. */
+export async function tokenDelMail(request: APIRequestContext, para: string, tipo: keyof typeof MAILS = 'recuperar'): Promise<string> {
+  const { asunto, enlace } = MAILS[tipo];
+  const texto = await esperarMail(request, para, asunto);
+  const encontrado = texto.match(enlace);
+  expect(encontrado, `El mail no tiene el enlace: ${texto}`).not.toBeNull();
   return encontrado![1]!;
 }

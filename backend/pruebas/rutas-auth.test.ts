@@ -1,3 +1,4 @@
+import bcrypt from 'bcryptjs';
 import { describe, expect, it, vi } from 'vitest';
 import { config } from '../src/config.js';
 import {
@@ -21,6 +22,9 @@ vi.mock('../src/mail.js', () => ({ enviarMail }));
 usarApi();
 
 let n = 0;
+// Cada pedido de enlace sale de otra computadora, para no llegar sin querer al freno por computadora.
+let ips = 0;
+const anonimo = () => cliente(`10.60.${Math.floor(ips / 250)}.${(ips++ % 250) + 1}`);
 // Una cuenta nueva con el mail confirmado y rol, para las pruebas que cambian contraseñas sin tocar las de ejemplo.
 async function cuentaNueva() {
   const mail = `persona${++n}-${Date.now()}@ejemplo.com`;
@@ -48,7 +52,7 @@ function enlaceDelMail() {
 // Pide el enlace de recuperación y devuelve el token que llegó por mail.
 async function pedirEnlace(mail: string) {
   enviarMail.mockClear();
-  const r = await cliente().post('/auth/recuperar', { mail });
+  const r = await anonimo().post('/auth/recuperar', { mail });
   expect(r.status).toBe(200);
   expect(enviarMail).toHaveBeenCalledTimes(1);
   return enlaceDelMail();
@@ -218,6 +222,70 @@ describe('POST /auth/login', () => {
     for (let i = 0; i < 9; i++) await c.post('/auth/login', { mail: ADMIN, clave: 'mal' });
     expect((await c.post('/auth/login', { mail: ADMIN, clave: CLAVE })).status).toBe(200);
   });
+
+  it('compara la contraseña aunque el mail no exista, para tardar lo mismo y no dejar saber qué cuentas hay', async () => {
+    const comparar = vi.spyOn(bcrypt, 'compare');
+    const r = await cliente('10.0.3.1').post('/auth/login', { mail: 'nadie-existe@ejemplo.com', clave: 'una-clave-1' });
+    expect(r.status).toBe(401);
+    expect(comparar).toHaveBeenCalledTimes(1);
+    expect(comparar.mock.calls[0]![0]).toBe('una-clave-1');
+    expect(comparar.mock.calls[0]![1]).toMatch(/^\$2[aby]\$10\$/);
+  });
+
+  it('después de 20 intentos fallidos con una cuenta, desde cualquier computadora, la frena 15 minutos y lo anota', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const mail = await cuentaNueva();
+      const { id, nombre } = await unaFila('SELECT id, nombre FROM usuarios WHERE mail = $1', [mail]);
+      for (let i = 0; i < 20; i++) expect((await cliente(`10.7.0.${i + 1}`).post('/auth/login', { mail, clave: 'mal' })).status).toBe(401);
+      expect(await ultimoCambio()).toMatchObject({
+        usuario_id: null,
+        tipo: 'Inicios de sesión',
+        descripcion: `Se frenó 15 minutos la cuenta de ${nombre} por 20 intentos fallidos`,
+        entidad: 'usuario',
+        entidad_id: id,
+      });
+
+      // Ni con la contraseña correcta, desde otra computadora y con el mail en mayúsculas.
+      const frenada = await cliente('10.7.1.1').post('/auth/login', { mail: mail.toUpperCase(), clave: CLAVE });
+      expect(frenada.status).toBe(429);
+      expect(frenada.datos.error).toBe(
+        'Esta cuenta tiene demasiados intentos fallidos. Esperá unos minutos o creá una contraseña nueva con Recuperar Contraseña.',
+      );
+      // Las demás cuentas entran, también desde esa computadora.
+      expect((await cliente('10.7.1.1').post('/auth/login', { mail: VENDEDOR, clave: CLAVE })).status).toBe(200);
+
+      vi.setSystemTime(Date.now() + 15 * 60_000);
+      expect((await cliente('10.7.1.1').post('/auth/login', { mail, clave: CLAVE })).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('un mail que no existe se frena igual que una cuenta, para no dejar saber cuál existe, y no anota nada', async () => {
+    const mail = `inventado-${Date.now()}@ejemplo.com`;
+    const antes = (await ultimoCambio()).id;
+    for (let i = 0; i < 20; i++) await cliente(`10.7.2.${i + 1}`).post('/auth/login', { mail, clave: 'mal' });
+    expect((await cliente('10.7.3.1').post('/auth/login', { mail, clave: 'mal' })).status).toBe(429);
+    expect((await ultimoCambio()).id).toBe(antes);
+  });
+
+  it('entrar bien también borra los intentos fallidos de la cuenta', async () => {
+    const mail = await cuentaNueva();
+    for (let vuelta = 0; vuelta < 2; vuelta++) {
+      for (let i = 0; i < 19; i++) await cliente(`10.7.6.${i + 1}`).post('/auth/login', { mail, clave: 'mal' });
+      expect((await cliente('10.7.7.1').post('/auth/login', { mail, clave: CLAVE })).status).toBe(200);
+    }
+  });
+
+  it('crear una contraseña nueva con el enlace libera la cuenta frenada', async () => {
+    const mail = await cuentaNueva();
+    for (let i = 0; i < 20; i++) await cliente(`10.7.4.${i + 1}`).post('/auth/login', { mail, clave: 'mal' });
+    expect((await cliente('10.7.5.1').post('/auth/login', { mail, clave: CLAVE })).status).toBe(429);
+    const { token } = await pedirEnlace(mail);
+    expect((await cliente().post('/auth/nueva-clave', { token, clave: 'clave-liberada-1', clave2: 'clave-liberada-1' })).status).toBe(200);
+    expect((await cliente('10.7.5.1').post('/auth/login', { mail, clave: 'clave-liberada-1' })).status).toBe(200);
+  });
 });
 
 describe('POST /auth/logout', () => {
@@ -312,7 +380,7 @@ describe('POST /auth/registro', () => {
     });
     expect(await unaFila('SELECT mail_confirmado_en FROM usuarios WHERE mail = $1', [d.mail])).toEqual({ mail_confirmado_en: null });
     enviarMail.mockClear();
-    expect((await cliente().post('/auth/reenviar-confirmacion', { mail: d.mail })).status).toBe(200);
+    expect((await anonimo().post('/auth/reenviar-confirmacion', { mail: d.mail })).status).toBe(200);
     expect(enviarMail).toHaveBeenCalledWith(d.mail, 'Cerrajería Oscar: confirmar tu mail', expect.any(String));
   });
 
@@ -325,12 +393,24 @@ describe('POST /auth/registro', () => {
     [{ mail: 'Vendedor@Ejemplo.com' }, 409, 'Ya hay una cuenta con ese mail.'],
     [{ clave2: 'otra-clave' }, 400, 'Las contraseñas no coinciden.'],
     [{ clave: 'corta', clave2: 'corta' }, 400, 'La contraseña tiene que tener al menos 8 caracteres.'],
+    [{ clave: 'a'.repeat(73), clave2: 'a'.repeat(73) }, 400, 'La contraseña es demasiado larga: puede tener hasta 72 caracteres.'],
+    // 37 eñes son 74 bytes: bcrypt cuenta bytes, no letras.
+    [{ clave: 'ñ'.repeat(37), clave2: 'ñ'.repeat(37) }, 400, 'La contraseña es demasiado larga: puede tener hasta 72 caracteres.'],
+    [{ mail: 'igual@ejemplo.com', clave: 'IGUAL@ejemplo.com', clave2: 'IGUAL@ejemplo.com' }, 400, 'La contraseña no puede ser igual al mail.'],
+    [{ clave: '12345678', clave2: '12345678' }, 400, 'Esa contraseña es muy fácil de adivinar. Elegí otra.'],
+    [{ clave: 'Contraseña', clave2: 'Contraseña' }, 400, 'Esa contraseña es muy fácil de adivinar. Elegí otra.'],
   ])('valida los datos (%j) sin mandar ningún mail', async (cambios, status, error) => {
     enviarMail.mockClear();
     const r = await cliente().post('/auth/registro', datos(cambios));
     expect(r.status).toBe(status);
     expect(r.datos.error).toBe(error);
     expect(enviarMail).not.toHaveBeenCalled();
+  });
+
+  it('acepta una contraseña de hasta 72 caracteres', async () => {
+    const clave = 'larga-'.repeat(12);
+    expect(clave).toHaveLength(72);
+    expect((await cliente().post('/auth/registro', datos({ clave, clave2: clave }))).status).toBe(201);
   });
 
   it('sin datos JSON pide completar todo', async () => {
@@ -422,7 +502,7 @@ describe('POST /auth/confirmar-mail', () => {
 
   it('con un enlace nuevo, los anteriores siguen sirviendo hasta que vencen', async () => {
     const { mail, id, token } = await registrada();
-    await cliente().post('/auth/reenviar-confirmacion', { mail });
+    await anonimo().post('/auth/reenviar-confirmacion', { mail });
     const nuevo = enlaceDelMail().token;
     expect(nuevo).not.toBe(token);
     expect((await confirmar(token)).datos.mensaje).toMatch(/^Mail confirmado\./);
@@ -461,7 +541,7 @@ describe('POST /auth/reenviar-confirmacion', () => {
   it('a una cuenta sin confirmar le manda un enlace nuevo', async () => {
     const { mail, token } = await registrada();
     enviarMail.mockClear();
-    const r = await cliente().post('/auth/reenviar-confirmacion', { mail: `  ${mail.toUpperCase()} ` });
+    const r = await anonimo().post('/auth/reenviar-confirmacion', { mail: `  ${mail.toUpperCase()} ` });
     expect(r.datos).toEqual({ mensaje: 'Si hay una cuenta sin confirmar con ese mail, te mandamos un enlace nuevo.' });
     expect(enviarMail).toHaveBeenCalledWith(mail, 'Cerrajería Oscar: confirmar tu mail', expect.any(String));
     const nuevo = enlaceDelMail().token;
@@ -474,14 +554,24 @@ describe('POST /auth/reenviar-confirmacion', () => {
     await sql('UPDATE usuarios SET activo = FALSE WHERE id = $1', [deBaja.id]);
     for (const mail of ['nadie@ejemplo.com', VENDEDOR, deBaja.mail]) {
       enviarMail.mockClear();
-      const r = await cliente().post('/auth/reenviar-confirmacion', { mail });
+      const r = await anonimo().post('/auth/reenviar-confirmacion', { mail });
       expect(r.datos).toEqual({ mensaje: 'Si hay una cuenta sin confirmar con ese mail, te mandamos un enlace nuevo.' });
       expect(enviarMail).not.toHaveBeenCalled();
     }
   });
 
+  it('a un mismo mail le manda hasta 3 enlaces cada 15 minutos; después contesta igual pero no manda', async () => {
+    const { mail } = await registrada();
+    enviarMail.mockClear();
+    for (let i = 0; i < 4; i++) {
+      const r = await anonimo().post('/auth/reenviar-confirmacion', { mail });
+      expect(r.datos).toEqual({ mensaje: 'Si hay una cuenta sin confirmar con ese mail, te mandamos un enlace nuevo.' });
+    }
+    expect(enviarMail).toHaveBeenCalledTimes(3);
+  });
+
   it('pide el mail', async () => {
-    const r = await cliente().post('/auth/reenviar-confirmacion', { mail: ' ' });
+    const r = await anonimo().post('/auth/reenviar-confirmacion', { mail: ' ' });
     expect(r.status).toBe(400);
     expect(r.datos.error).toBe('Ingresá el mail.');
     expect((await cliente().crudo('POST', '/auth/reenviar-confirmacion', { cuerpo: '' })).status).toBe(400);
@@ -491,7 +581,7 @@ describe('POST /auth/reenviar-confirmacion', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { mail } = await registrada();
     enviarMail.mockRejectedValueOnce(new Error('SMTP caído'));
-    const r = await cliente().post('/auth/reenviar-confirmacion', { mail });
+    const r = await anonimo().post('/auth/reenviar-confirmacion', { mail });
     expect(r.status).toBe(502);
     expect(r.datos.error).toBe('No se pudo enviar el mail. Intentá de nuevo.');
   });
@@ -503,7 +593,7 @@ describe('recuperar la contraseña', () => {
     const { cuerpo, token } = await pedirEnlace(mail.toUpperCase());
     expect(enviarMail).toHaveBeenCalledWith(mail, 'Cerrajería Oscar: crear una contraseña nueva', expect.any(String));
     expect(cuerpo).toMatch(/^Hola, Persona \d+:\n\nPara crear una contraseña nueva, abrí este enlace:\nhttp:\/\/127\.0\.0\.1:\d+\/nueva-contrasena\?token=/);
-    expect(cuerpo).toContain('El enlace sirve una sola vez y vence en una hora.');
+    expect(cuerpo).toContain('El enlace sirve una sola vez, vence en una hora y deja de servir si pedís otro. Si no lo pediste, ignorá este mail.');
     expect((await cliente().get(`/auth/recuperar/${token}`)).datos).toEqual({ valido: true });
     const [r] = await sql("SELECT expira_en BETWEEN now() + interval '59 minutes' AND now() + interval '61 minutes' AS una_hora FROM recuperaciones ORDER BY expira_en DESC LIMIT 1");
     expect(r!.una_hora).toBe(true);
@@ -526,14 +616,14 @@ describe('recuperar la contraseña', () => {
     await sql('UPDATE usuarios SET activo = FALSE WHERE mail = $1', [deBaja]);
     for (const mail of ['nadie@ejemplo.com', deBaja]) {
       enviarMail.mockClear();
-      const r = await cliente().post('/auth/recuperar', { mail });
+      const r = await anonimo().post('/auth/recuperar', { mail });
       expect(r.datos).toEqual({ mensaje: 'Si hay una cuenta con ese mail, te mandamos un enlace.' });
       expect(enviarMail).not.toHaveBeenCalled();
     }
   });
 
   it('pide el mail', async () => {
-    const r = await cliente().post('/auth/recuperar', { mail: ' ' });
+    const r = await anonimo().post('/auth/recuperar', { mail: ' ' });
     expect(r.status).toBe(400);
     expect(r.datos.error).toBe('Ingresá el mail.');
     expect((await cliente().crudo('POST', '/auth/recuperar', { cuerpo: '' })).status).toBe(400);
@@ -542,18 +632,26 @@ describe('recuperar la contraseña', () => {
   it('si no se puede mandar el mail, lo dice', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     enviarMail.mockRejectedValueOnce(new Error('SMTP caído'));
-    const r = await cliente().post('/auth/recuperar', { mail: VENDEDOR });
+    const r = await anonimo().post('/auth/recuperar', { mail: VENDEDOR });
     expect(r.status).toBe(502);
     expect(r.datos.error).toBe('No se pudo enviar el mail. Intentá de nuevo.');
   });
 
-  it('con el enlace se crea la contraseña nueva, se cierran las sesiones y el enlace deja de servir', async () => {
+  it('con el enlace se crea la contraseña nueva, se avisa por mail, se cierran las sesiones y el enlace deja de servir', async () => {
     const mail = await cuentaNueva();
     const sesionVieja = cliente();
     await sesionVieja.entrar(mail);
     const { token } = await pedirEnlace(mail);
     const r = await cliente().post('/auth/nueva-clave', { token, clave: 'nueva-clave-1', clave2: 'nueva-clave-1' });
     expect(r.datos).toEqual({ mensaje: 'Contraseña guardada. Ya podés iniciar sesión.' });
+    expect(enviarMail).toHaveBeenCalledTimes(2);
+    expect(enviarMail).toHaveBeenLastCalledWith(
+      mail,
+      'Cerrajería Oscar: se cambió tu contraseña',
+      expect.stringMatching(
+        /^Hola, Persona \d+:\n\nSe acaba de cambiar la contraseña de tu cuenta\.\n\nSi fuiste vos, no tenés que hacer nada\. Si no, creá otra en Recuperar Contraseña y avisale a un administrador\.\n$/,
+      ),
+    );
     expect(await ultimoCambio()).toMatchObject({ tipo: 'Contraseñas', descripcion: 'Creó una contraseña nueva con el enlace del mail' });
     expect((await sesionVieja.get('/auth/yo')).datos.usuario).toBeNull();
     expect((await cliente().post('/auth/login', { mail, clave: CLAVE })).status).toBe(401);
@@ -563,6 +661,67 @@ describe('recuperar la contraseña', () => {
     const otraVez = await cliente().post('/auth/nueva-clave', { token, clave: 'nueva-clave-2', clave2: 'nueva-clave-2' });
     expect(otraVez.status).toBe(400);
     expect(otraVez.datos).toEqual({ error: 'El enlace ya no sirve. Pedí uno nuevo.', enlaceVencido: true });
+  });
+
+  it('si el aviso no sale, la contraseña queda cambiada igual', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const mail = await cuentaNueva();
+    const { token } = await pedirEnlace(mail);
+    enviarMail.mockRejectedValueOnce(new Error('SMTP caído'));
+    const r = await cliente().post('/auth/nueva-clave', { token, clave: 'nueva-clave-3', clave2: 'nueva-clave-3' });
+    expect(r.status).toBe(200);
+    expect(error).toHaveBeenCalledWith('No se pudo enviar el aviso de contraseña cambiada:', expect.any(Error));
+    expect((await cliente().post('/auth/login', { mail, clave: 'nueva-clave-3' })).status).toBe(200);
+  });
+
+  it('pedir otro enlace deja sin efecto el anterior', async () => {
+    const mail = await cuentaNueva();
+    const primero = (await pedirEnlace(mail)).token;
+    const segundo = (await pedirEnlace(mail)).token;
+    expect((await cliente().get(`/auth/recuperar/${primero}`)).datos).toEqual({ valido: false });
+    expect((await cliente().get(`/auth/recuperar/${segundo}`)).datos).toEqual({ valido: true });
+    expect((await cliente().post('/auth/nueva-clave', { token: primero, clave: 'nueva-clave-4', clave2: 'nueva-clave-4' })).status).toBe(400);
+  });
+
+  it('a un mismo mail le manda hasta 3 enlaces cada 15 minutos; después contesta igual pero no manda', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const mail = await cuentaNueva();
+      enviarMail.mockClear();
+      for (let i = 0; i < 4; i++) {
+        const r = await anonimo().post('/auth/recuperar', { mail: i % 2 ? mail.toUpperCase() : mail });
+        expect(r.datos).toEqual({ mensaje: 'Si hay una cuenta con ese mail, te mandamos un enlace.' });
+      }
+      expect(enviarMail).toHaveBeenCalledTimes(3);
+
+      vi.setSystemTime(Date.now() + 15 * 60_000);
+      await anonimo().post('/auth/recuperar', { mail });
+      expect(enviarMail).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('una computadora que pide demasiados enlaces queda frenada 15 minutos, sin afectar a las demás', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const pc = cliente('10.8.0.1');
+      for (let i = 0; i < 20; i++) {
+        const ruta = i % 2 ? '/auth/recuperar' : '/auth/reenviar-confirmacion';
+        expect((await pc.post(ruta, { mail: `pide-${i}@ejemplo.com` })).status).toBe(200);
+      }
+      for (const ruta of ['/auth/recuperar', '/auth/reenviar-confirmacion']) {
+        const r = await pc.post(ruta, { mail: VENDEDOR });
+        expect(r.status).toBe(429);
+        expect(r.datos.error).toBe('Pediste demasiados enlaces. Esperá unos minutos y probá de nuevo.');
+      }
+      expect((await cliente('10.8.0.2').post('/auth/recuperar', { mail: 'otra-pc@ejemplo.com' })).status).toBe(200);
+
+      vi.setSystemTime(Date.now() + 15 * 60_000);
+      expect((await pc.post('/auth/recuperar', { mail: 'despues@ejemplo.com' })).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('un enlace vencido o inventado no sirve', async () => {
@@ -584,6 +743,10 @@ describe('recuperar la contraseña', () => {
     expect(corta.datos.error).toBe('La contraseña tiene que tener al menos 8 caracteres.');
     const sinTexto = await cliente().post('/auth/nueva-clave', { token, clave: 12345678, clave2: 12345678 });
     expect(sinTexto.datos.error).toBe('La contraseña tiene que tener al menos 8 caracteres.');
+    const igualAlMail = await cliente().post('/auth/nueva-clave', { token, clave: mail, clave2: mail });
+    expect(igualAlMail.datos.error).toBe('La contraseña no puede ser igual al mail.');
+    const comun = await cliente().post('/auth/nueva-clave', { token, clave: 'qwerty123', clave2: 'qwerty123' });
+    expect(comun.datos.error).toBe('Esa contraseña es muy fácil de adivinar. Elegí otra.');
     // El enlace sigue sirviendo: no se usó.
     expect((await cliente().get(`/auth/recuperar/${token}`)).datos).toEqual({ valido: true });
   });
@@ -596,8 +759,10 @@ describe('POST /auth/cambiar-clave', () => {
     await aca.entrar(mail);
     const otraPc = cliente();
     await otraPc.entrar(mail);
+    enviarMail.mockClear();
     const r = await aca.post('/auth/cambiar-clave', { actual: CLAVE, nueva: 'clave-nueva-9', nueva2: 'clave-nueva-9' });
     expect(r.datos).toEqual({ mensaje: 'Contraseña guardada' });
+    expect(enviarMail).toHaveBeenCalledExactlyOnceWith(mail, 'Cerrajería Oscar: se cambió tu contraseña', expect.stringContaining('Se acaba de cambiar la contraseña'));
     expect(await ultimoCambio()).toMatchObject({ tipo: 'Contraseñas', descripcion: 'Cambió su contraseña' });
     expect((await aca.get('/auth/yo')).datos.usuario.mail).toBe(mail);
     expect((await otraPc.get('/auth/yo')).datos.usuario).toBeNull();
@@ -616,6 +781,8 @@ describe('POST /auth/cambiar-clave', () => {
       [{ actual: 'equivocada', nueva: 'clave-nueva-9', nueva2: 'clave-nueva-9' }, 'La contraseña actual no es correcta.'],
       [{ actual: CLAVE, nueva: 'clave-nueva-9', nueva2: 'clave-nueva-8' }, 'Las contraseñas no coinciden.'],
       [{ actual: CLAVE, nueva: 'corta', nueva2: 'corta' }, 'La contraseña tiene que tener al menos 8 caracteres.'],
+      [{ actual: CLAVE, nueva: mail.toUpperCase(), nueva2: mail.toUpperCase() }, 'La contraseña no puede ser igual al mail.'],
+      [{ actual: CLAVE, nueva: 'abcd1234', nueva2: 'abcd1234' }, 'Esa contraseña es muy fácil de adivinar. Elegí otra.'],
     ];
     for (const [datos, error] of casos) {
       const r = await c.post('/auth/cambiar-clave', datos);
@@ -623,6 +790,15 @@ describe('POST /auth/cambiar-clave', () => {
       expect(r.datos.error).toBe(error);
     }
     expect((await c.crudo('POST', '/auth/cambiar-clave', { cuerpo: '' })).datos.error).toBe('Completá las tres contraseñas.');
+  });
+
+  it('un enlace para recuperar la contraseña pedido antes deja de servir', async () => {
+    const mail = await cuentaNueva();
+    const { token } = await pedirEnlace(mail);
+    const c = cliente();
+    await c.entrar(mail);
+    expect((await c.post('/auth/cambiar-clave', { actual: CLAVE, nueva: 'clave-nueva-7', nueva2: 'clave-nueva-7' })).status).toBe(200);
+    expect((await cliente().get(`/auth/recuperar/${token}`)).datos).toEqual({ valido: false });
   });
 
   it('sin sesión pide iniciarla', async () => {

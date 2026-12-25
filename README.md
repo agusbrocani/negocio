@@ -174,7 +174,7 @@ Hay tres tipos. Todas usan un entorno aparte (`docker-compose.pruebas.yml`), con
 
 | Qué prueban | Dónde | Con qué | Cantidad |
 |---|---|---|---|
-| La API: cada ruta, regla y error, contra una base PostgreSQL de verdad, y las clases del dominio | `backend/pruebas/` | Vitest | 427 |
+| La API: cada ruta, regla y error, contra una base PostgreSQL de verdad, y las clases del dominio | `backend/pruebas/` | Vitest | 448 |
 | La web: cada pantalla y componente, con la API simulada | `frontend/pruebas/` | Vitest, Testing Library y jsdom | 760 |
 | La app entera, de punta a punta, en Chromium, Firefox y WebKit (el motor de Safari) | `e2e/pruebas/` | Playwright | 77 en cada navegador (231 en total) |
 
@@ -201,11 +201,13 @@ npm run pruebas:bajar       baja el entorno y borra los datos de prueba
 - El informe de Playwright queda en `e2e/informe/` (`cd e2e && npm ci && npm run informe` lo abre), con capturas y trazas de lo que falló.
 - Mientras se trabaja, `npm run test:mirar` en `backend/` o `frontend/` vuelve a correr las pruebas cada vez que se guarda un archivo.
 - Conviene usar siempre los `npm run`, no `npx vitest`. En Windows, si la carpeta se abre como `c:\...` (con minúscula, como suele hacer la terminal de VS Code), Vitest no corre ninguna prueba o mide 0% de cobertura. Los `npm run` lo arrancan con `pruebas/correr-vitest.mjs`, que lo evita.
+- Las pruebas de punta a punta piden enlaces por mail, y la app frena a la computadora que pide más de 20 en 15 minutos: si corrés `npm run test:e2e` más de dos veces seguidas, antes hacé `npm run pruebas:reiniciar`.
 - Las pruebas de punta a punta dejan sus datos en la app de prueba. `npm run pruebas:reiniciar` la vuelve a los datos de ejemplo; `npm test` lo hace solo antes de correrlas.
 
 ## Reglas del negocio que conviene saber
 
 - **Cuentas.** Para entrar hay que confirmar el mail con el enlace que llega al registrarse. Si no llegó o venció, al intentar entrar aparece un botón para mandarlo de nuevo. Después, un administrador asigna el rol.
+- **Seguridad del acceso.** 10 intentos fallidos desde una computadora frenan esa computadora 15 minutos, y 20 con una misma cuenta, desde cualquier computadora, frenan la cuenta 15 minutos. Eso queda en el Registro de Cambios, y crear una contraseña nueva con el enlace del mail la libera. Desde una computadora se pueden pedir hasta 20 enlaces por mail cada 15 minutos, y a un mismo mail le llegan hasta 3. Para recuperar la contraseña sirve sólo el último enlace, y cuando la contraseña cambia llega un mail de aviso. Una contraseña tiene entre 8 y 72 caracteres, y no puede ser igual al mail ni de las más usadas. Los frenos se guardan en la memoria de la API: si se reinicia, empiezan de cero.
 - **Stock.** Un producto descuenta su propio stock. Una copia de llave descuenta de la llave virgen que gasta ("Descuenta de otro artículo"). Un servicio no descuenta nada. El stock puede quedar negativo: se vende igual y figura en faltantes.
 - **Ítems no cargados.** Lo que se vende sin estar en el catálogo queda para que un administrador lo regularice: vincularlo a un artículo, crear el artículo o marcarlo como algo único. Eso no cambia lo que se cobró.
 - **Anular una venta** devuelve el stock y descuenta los pagos de ese día.
