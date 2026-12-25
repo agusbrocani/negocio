@@ -7,9 +7,12 @@ import {
   DIAS_CORTOS,
   diaTrabajo,
   fechaCorta,
+  formatearFecha,
   hora,
   hoyISO,
+  isoATexto,
   isoLocal,
+  leerFecha,
   leerEntero,
   leerNumero,
   numeroATexto,
@@ -115,6 +118,49 @@ describe('leerEntero', () => {
 
   it.each(['', '1.5', '1,5', 'a', '3 4'])('devuelve null si "%s" no es un entero', (texto) => {
     expect(leerEntero(texto)).toBeNull();
+  });
+});
+
+describe('fechas DD/MM/AAAA', () => {
+  it('isoATexto pasa de AAAA-MM-DD a DD/MM/AAAA, y sin fecha no muestra nada', () => {
+    expect(isoATexto('2026-12-24')).toBe('24/12/2026');
+    expect(isoATexto('2027-01-05')).toBe('05/01/2027');
+    expect(isoATexto('')).toBe('');
+  });
+
+  it('leerFecha pasa de DD/MM/AAAA a AAAA-MM-DD', () => {
+    expect(leerFecha('24/12/2026')).toBe('2026-12-24');
+    expect(leerFecha('29/02/2028')).toBe('2028-02-29');
+  });
+
+  it.each(['', '24/12', '24/12/26', '2026-12-24', '24-12-2026', ' 24/12/2026', '31/02/2026', '29/02/2026', '00/12/2026', '24/13/2026', '24/00/2026', '01/01/0020'])(
+    'leerFecha devuelve null si "%s" no es una fecha completa que exista',
+    (texto) => {
+      expect(leerFecha(texto)).toBeNull();
+    },
+  );
+
+  it.each([
+    ['2', '2'],
+    ['24', '24'],
+    ['241', '24/1'],
+    ['2412', '24/12'],
+    ['24122', '24/12/2'],
+    ['24122026', '24/12/2026'],
+    ['24/12/2026', '24/12/2026'],
+    ['241220269', '24/12/2026'],
+    ['24/', '24'],
+    ['1/', '01'],
+    ['1/2/2026', '01/02/2026'],
+    ['1-2-2026', '01/02/2026'],
+    ['1.2.2026', '01/02/2026'],
+    ['24/1/', '24/01'],
+    ['/24', '24'],
+    ['24//12', '24/12'],
+    ['ab24c12x2026', '24/12/2026'],
+    ['', ''],
+  ])('formatearFecha deja "%s" como "%s"', (entrada, salida) => {
+    expect(formatearFecha(entrada)).toBe(salida);
   });
 });
 

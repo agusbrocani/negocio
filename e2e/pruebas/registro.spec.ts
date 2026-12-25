@@ -65,8 +65,8 @@ test.describe('Registro de Cambios', () => {
     await page.goto('/registro');
     await esperarCarga(page);
     // Antes de que existieran los datos de ejemplo no hay cambios.
-    await page.getByLabel('Desde').fill('2020-01-01');
-    await page.getByLabel('Hasta').fill('2020-01-31');
+    await page.getByLabel('Desde', { exact: true }).fill('01/01/2020');
+    await page.getByLabel('Hasta', { exact: true }).fill('31/01/2020');
     await expect(page.getByText('No hay cambios con esos filtros.')).toBeVisible();
   });
 });

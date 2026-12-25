@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useDatos } from '../api';
+import { CampoFecha } from '../componentes/CampoFecha';
 import { Cargando, ErrorCarga } from '../componentes/comunes';
 import { DIAS_CORTOS, desdeISO, fechaCorta, hoyISO, plata, sumarDias } from '../formato';
 import { MEDIOS, type Medio } from '../tipos';
@@ -184,14 +185,8 @@ export function Reportes() {
         </label>
         {periodo === 'elegir' ? (
           <>
-            <label className="campo campo-chico">
-              <span className="rotulo">Desde</span>
-              <input className="control" type="date" value={desde} max={hoy} onChange={(e) => setDesde(e.target.value)} />
-            </label>
-            <label className="campo campo-chico">
-              <span className="rotulo">Hasta</span>
-              <input className="control" type="date" value={hasta} max={hoy} onChange={(e) => setHasta(e.target.value)} />
-            </label>
+            <CampoFecha className="campo campo-chico" etiqueta="Desde" valor={desde} max={hoy} alCambiar={setDesde} />
+            <CampoFecha className="campo campo-chico" etiqueta="Hasta" valor={hasta} max={hoy} alCambiar={setHasta} />
           </>
         ) : (
           <p className="nota" style={{ flex: '2 1 300px', paddingBottom: 14 }}>

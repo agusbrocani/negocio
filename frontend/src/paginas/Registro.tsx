@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useDatos } from '../api';
+import { CampoFecha } from '../componentes/CampoFecha';
 import { Cargando, ErrorCarga } from '../componentes/comunes';
 import { cuando, hoyISO, sumarDias } from '../formato';
 
@@ -52,14 +53,8 @@ export function Registro() {
             ))}
           </select>
         </label>
-        <label className="campo campo-chico">
-          <span className="rotulo">Desde</span>
-          <input className="control" type="date" value={desde} max={hasta || hoy} onChange={(e) => setDesde(e.target.value)} />
-        </label>
-        <label className="campo campo-chico">
-          <span className="rotulo">Hasta</span>
-          <input className="control" type="date" value={hasta} min={desde} max={hoy} onChange={(e) => setHasta(e.target.value)} />
-        </label>
+        <CampoFecha className="campo campo-chico" etiqueta="Desde" valor={desde} max={hasta || hoy} alCambiar={setDesde} />
+        <CampoFecha className="campo campo-chico" etiqueta="Hasta" valor={hasta} min={desde} max={hoy} alCambiar={setHasta} />
       </div>
       {datos.error && <ErrorCarga mensaje={datos.error} reintentar={datos.recargar} />}
       {!datos.datos && !datos.error && <Cargando />}

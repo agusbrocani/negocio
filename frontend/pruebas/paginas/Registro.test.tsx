@@ -48,8 +48,8 @@ describe('Registro de Cambios', () => {
       ['Ayer, 18:30', '—', 'Ajustó el stock de Candado 40 mm', '', ''],
     ]);
     expect(ultimoPedido()).toEqual({ desde: '2026-12-18', hasta: '2026-12-24' });
-    expect(screen.getByLabelText('Desde')).toHaveValue('2026-12-18');
-    expect(screen.getByLabelText('Hasta')).toHaveValue('2026-12-24');
+    expect(screen.getByLabelText('Desde')).toHaveValue('18/12/2026');
+    expect(screen.getByLabelText('Hasta')).toHaveValue('24/12/2026');
     expect(screen.queryByText(/Se muestran los últimos 500 cambios/)).not.toBeInTheDocument();
   });
 
@@ -75,19 +75,27 @@ describe('Registro de Cambios', () => {
     const desde = screen.getByLabelText('Desde');
     const hasta = screen.getByLabelText('Hasta');
     await screen.findByRole('table');
-    expect(desde).toHaveAttribute('max', '2026-12-24');
-    expect(hasta).toHaveAttribute('min', '2026-12-18');
-    expect(hasta).toHaveAttribute('max', '2026-12-24');
 
-    await persona.clear(desde);
-    await persona.type(desde, '2026-12-01');
+    await persona.tripleClick(desde);
+    await persona.keyboard('01122026');
     await waitFor(() => expect(ultimoPedido()).toEqual({ desde: '2026-12-01', hasta: '2026-12-24' }));
-    expect(hasta).toHaveAttribute('min', '2026-12-01');
 
-    await persona.clear(hasta);
-    await persona.type(hasta, '2026-12-10');
+    await persona.tripleClick(hasta);
+    await persona.keyboard('10122026');
     await waitFor(() => expect(ultimoPedido()).toEqual({ desde: '2026-12-01', hasta: '2026-12-10' }));
-    expect(desde).toHaveAttribute('max', '2026-12-10');
+
+    // Desde no puede pasar de Hasta, ni Hasta quedar antes de Desde o después de hoy.
+    await persona.tripleClick(desde);
+    await persona.keyboard('11122026');
+    expect(desde).toHaveAttribute('aria-invalid', 'true');
+    await persona.tripleClick(hasta);
+    await persona.keyboard('30112026');
+    expect(hasta).toHaveAttribute('aria-invalid', 'true');
+    await persona.tripleClick(hasta);
+    await persona.keyboard('25122026');
+    expect(hasta).toHaveAttribute('aria-invalid', 'true');
+    expect(ultimoPedido()).toEqual({ desde: '2026-12-01', hasta: '2026-12-10' });
+    expect(desde).toHaveValue('01/12/2026');
   });
 
   it('si se borran las fechas pide todo el registro, sin límite de fechas', async () => {
@@ -98,7 +106,10 @@ describe('Registro de Cambios', () => {
 
     await persona.clear(hasta);
     await waitFor(() => expect(ultimoPedido()).toEqual({ desde: '2026-12-18' }));
-    expect(desde).toHaveAttribute('max', '2026-12-24');
+    // Sin Hasta, Desde puede llegar hasta hoy.
+    await persona.tripleClick(desde);
+    await persona.keyboard('24122026');
+    await waitFor(() => expect(ultimoPedido()).toEqual({ desde: '2026-12-24' }));
 
     await persona.clear(desde);
     await waitFor(() => expect(ultimoPedido()).toEqual({}));

@@ -51,6 +51,12 @@ export function hoyISO(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
 }
 
+/** Fecha como se escribe en los campos de fecha: "2026-12-24" → "24/12/2026". */
+export function fechaDMA(iso: string): string {
+  const [a, m, d] = iso.split('-');
+  return `${d}/${m}/${a}`;
+}
+
 /** Fecha como la muestra la app en este año: "24/12". */
 export function fechaCorta(iso: string): string {
   const [, m, d] = iso.split('-');

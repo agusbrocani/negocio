@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { ADMIN, VENDEDOR, aviso, confirmarPago, entrar, esperarCarga, expect, fila, hoyISO, test, unico } from './utiles';
+import { ADMIN, VENDEDOR, aviso, confirmarPago, entrar, esperarCarga, expect, fechaDMA, fila, hoyISO, test, unico } from './utiles';
 
 /** Columna del tablero de Trabajos: Pendiente, En curso, Listo o Entregado. */
 const columna = (page: Page, estado: string) => page.getByRole('region', { name: estado, exact: true });
@@ -23,7 +23,7 @@ test.describe('Trabajos', () => {
     await page.getByLabel('Cliente').fill('Ramona Prueba');
     await page.getByLabel('Teléfono').fill('11 5555-1234');
     await page.getByLabel('Dirección').fill('Belgrano 123');
-    await page.getByLabel('Día').fill(hoyISO());
+    await page.getByLabel('Día', { exact: true }).fill(fechaDMA(hoyISO()));
     await page.getByLabel('Hora').fill('16:30');
     await page.getByLabel('Presupuesto').fill('20000');
     await page.getByLabel('Seña (si deja)').fill('25000');

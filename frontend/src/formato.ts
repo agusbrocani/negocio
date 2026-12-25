@@ -45,6 +45,39 @@ export function desdeISO(iso: string): Date {
   return new Date(y, (m ?? 1) - 1, d ?? 1);
 }
 
+// "2026-12-24" → "24/12/2026".
+export function isoATexto(iso: string): string {
+  const [a, m, d] = iso.split('-');
+  return iso ? `${d}/${m}/${a}` : '';
+}
+
+// "24/12/2026" → "2026-12-24", o null si no está completa o no existe (como el 31/02).
+export function leerFecha(texto: string): string | null {
+  const p = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(texto);
+  if (!p) return null;
+  const iso = `${p[3]}-${p[2]}-${p[1]}`;
+  return isoLocal(desdeISO(iso)) === iso ? iso : null;
+}
+
+// Mientras se escribe una fecha, la deja como DD/MM/AAAA: las barras se ponen solas y "1/" queda "01".
+export function formatearFecha(entrada: string): string {
+  let d = '';
+  let m = '';
+  let a = '';
+  // El mes se empieza a llenar recién con el día completo, y el año con el mes completo.
+  for (const c of entrada) {
+    if (c >= '0' && c <= '9') {
+      if (d.length < 2) d += c;
+      else if (m.length < 2) m += c;
+      else if (a.length < 4) a += c;
+    } else if ('/-.'.includes(c)) {
+      if (d.length === 1) d = '0' + d;
+      else if (m.length === 1) m = '0' + m;
+    }
+  }
+  return d + (m ? '/' + m : '') + (a ? '/' + a : '');
+}
+
 export function sumarDias(iso: string, n: number): string {
   const d = desdeISO(iso);
   d.setDate(d.getDate() + n);

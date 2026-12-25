@@ -108,16 +108,20 @@ describe('Reportes', () => {
       await persona.selectOptions(screen.getByLabelText('Período'), 'Elegir fechas');
       const desde = screen.getByLabelText('Desde');
       const hasta = screen.getByLabelText('Hasta');
-      expect(desde).toHaveValue('2026-12-18');
-      expect(hasta).toHaveValue('2026-12-24');
-      expect(desde).toHaveAttribute('max', '2026-12-24');
-      expect(hasta).toHaveAttribute('max', '2026-12-24');
+      expect(desde).toHaveValue('18/12/2026');
+      expect(hasta).toHaveValue('24/12/2026');
       expect(screen.queryByText(/^Del /)).not.toBeInTheDocument();
       await waitFor(() => expect(fechasPedidas()).toEqual({ desde: '2026-12-18', hasta: '2026-12-24' }));
 
       await persona.clear(desde);
-      await persona.type(desde, '2026-12-01');
+      await persona.type(desde, '01122026');
       await waitFor(() => expect(fechasPedidas()).toEqual({ desde: '2026-12-01', hasta: '2026-12-24' }));
+
+      // No se puede elegir una fecha posterior a hoy.
+      await persona.tripleClick(hasta);
+      await persona.keyboard('25122026');
+      expect(hasta).toHaveAttribute('aria-invalid', 'true');
+      expect(fechasPedidas()).toEqual({ desde: '2026-12-01', hasta: '2026-12-24' });
     });
 
     it('si se borran las fechas elegidas, usa el día de hoy', async () => {
@@ -128,7 +132,7 @@ describe('Reportes', () => {
       await waitFor(() => expect(fechasPedidas()).toEqual({ desde: '2026-12-24', hasta: '2026-12-24' }));
 
       await persona.clear(screen.getByLabelText('Hasta'));
-      await persona.type(screen.getByLabelText('Desde'), '2026-12-20');
+      await persona.type(screen.getByLabelText('Desde'), '20122026');
       await waitFor(() => expect(fechasPedidas()).toEqual({ desde: '2026-12-20', hasta: '2026-12-24' }));
     });
 
@@ -139,7 +143,7 @@ describe('Reportes', () => {
       const pedidos = apiFalsa.llamadasA('GET /reportes').length;
 
       await persona.clear(screen.getByLabelText('Hasta'));
-      await persona.type(screen.getByLabelText('Hasta'), '2026-12-10');
+      await persona.type(screen.getByLabelText('Hasta'), '10122026');
 
       expect(await screen.findByText('La fecha desde tiene que ser anterior a la fecha hasta.')).toBeInTheDocument();
       expect(screen.queryByText('$150.000')).not.toBeInTheDocument();
@@ -148,7 +152,7 @@ describe('Reportes', () => {
       expect(apiFalsa.llamadasA('GET /reportes')).toHaveLength(pedidos);
 
       await persona.clear(screen.getByLabelText('Desde'));
-      await persona.type(screen.getByLabelText('Desde'), '2026-12-01');
+      await persona.type(screen.getByLabelText('Desde'), '01122026');
       await waitFor(() => expect(fechasPedidas()).toEqual({ desde: '2026-12-01', hasta: '2026-12-10' }));
       expect(screen.queryByText('La fecha desde tiene que ser anterior a la fecha hasta.')).not.toBeInTheDocument();
       expect(await screen.findByText('$150.000')).toBeInTheDocument();

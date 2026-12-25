@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { ADMIN, entrar, esperarCarga, expect, fechaCorta, hoyISO, leerPlata, test, unico } from './utiles';
+import { ADMIN, entrar, esperarCarga, expect, fechaCorta, fechaDMA, hoyISO, leerPlata, test, unico } from './utiles';
 
 /** El número grande de un recuadro de Reportes: Ventas, Ganancia o Vendido sin costo cargado. */
 const numero = (page: Page, rotulo: string) => page.getByText(rotulo, { exact: true }).first().locator('..');
@@ -48,11 +48,11 @@ test.describe('Reportes', () => {
     await expect(page.getByText(new RegExp(`(^Del 01/\\d\\d al ${fechaCorta(hoyISO())}$)|(^01/\\d\\d$)`))).toBeVisible();
 
     await periodo.selectOption('elegir');
-    await page.getByLabel('Desde').fill(hoyISO());
+    await page.getByLabel('Desde', { exact: true }).fill(fechaDMA(hoyISO()));
     const ayer = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date(Date.now() - 86_400_000));
-    await page.getByLabel('Hasta').fill(ayer);
+    await page.getByLabel('Hasta', { exact: true }).fill(fechaDMA(ayer));
     await expect(page.getByText('La fecha desde tiene que ser anterior a la fecha hasta.')).toBeVisible();
-    await page.getByLabel('Hasta').fill(hoyISO());
+    await page.getByLabel('Hasta', { exact: true }).fill(fechaDMA(hoyISO()));
     await expect(page.getByText('La fecha desde tiene que ser anterior a la fecha hasta.')).toHaveCount(0);
     await expect(numero(page, 'Ventas')).toBeVisible();
   });

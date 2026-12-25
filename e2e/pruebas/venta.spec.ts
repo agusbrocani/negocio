@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { VENDEDOR, aviso, confirmacionDePago, confirmarPago, entrar, escaparRegex, esperarCarga, expect, fila, numeroUnico, plata, test, unico } from './utiles';
+import { VENDEDOR, aviso, confirmacionDePago, confirmarPago, entrar, escaparRegex, esperarCarga, expect, fechaDMA, fila, hoyISO, numeroUnico, plata, test, unico } from './utiles';
 
 const BUSCADOR = 'Buscar por nombre, código o código de barras';
 
@@ -295,7 +295,18 @@ test.describe('Ventas del día', () => {
     await esperarCarga(page);
     const ayer = new Date(Date.now() - 86_400_000);
     const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(ayer);
-    await page.getByLabel('Día').fill(iso);
+    const dia = page.getByLabel('Día', { exact: true });
+    // El día se ve como DD/MM/AAAA, sea cual sea el idioma del navegador.
+    await expect(dia).toHaveValue(fechaDMA(hoyISO()));
+
+    // Se elige en el calendario, que no deja ir a días posteriores a hoy.
+    await page.getByRole('button', { name: 'Abrir calendario' }).click();
+    const calendario = page.getByRole('dialog', { name: 'Calendario: Día' });
+    await expect(calendario.getByRole('button', { name: 'Mes siguiente' })).toBeDisabled();
+    if (iso.slice(0, 7) !== hoyISO().slice(0, 7)) await calendario.getByRole('button', { name: 'Mes anterior' }).click();
+    await calendario.getByRole('button', { name: fechaDMA(iso), exact: true }).click();
+    await expect(calendario).toHaveCount(0);
+    await expect(dia).toHaveValue(fechaDMA(iso));
     await esperarCarga(page);
     // Los datos de ejemplo tienen ventas todos los días de las últimas dos semanas.
     await expect(page.getByRole('row').nth(1)).toBeVisible();

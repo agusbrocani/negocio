@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api, mensajeDe, useDatos } from '../api';
 import { useAvisar } from '../avisos';
 import { BuscadorArticulos } from '../componentes/BuscadorArticulos';
+import { CampoFecha } from '../componentes/CampoFecha';
 import { AvisoError, Cargando, Confirmar, ErrorCarga } from '../componentes/comunes';
 import { cuando, leerEntero, leerNumero, numeroATexto, plata } from '../formato';
 import { ESTADOS_TRABAJO, MEDIOS, type EstadoTrabajo, type Medio, type TipoTrabajo, type TrabajoDetalle } from '../tipos';
@@ -214,10 +215,7 @@ export function Trabajo() {
                 <input className="control" value={f.direccion} onChange={(e) => poner('direccion', e.target.value)} maxLength={300} />
               </label>
             )}
-            <label className="campo campo-chico">
-              <span className="rotulo">Día</span>
-              <input className="control" type="date" value={f.dia} onChange={(e) => poner('dia', e.target.value)} />
-            </label>
+            <CampoFecha className="campo campo-chico" etiqueta="Día" valor={f.dia} alCambiar={(v) => poner('dia', v)} />
             <label className="campo campo-chico">
               <span className="rotulo">Hora</span>
               <input className="control" type="time" value={f.hora} onChange={(e) => poner('hora', e.target.value)} />

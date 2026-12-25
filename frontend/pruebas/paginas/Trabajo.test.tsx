@@ -108,7 +108,7 @@ describe('Trabajo', () => {
       await persona.type(campo('Cliente'), 'Ana Pérez');
       await persona.type(campo('Teléfono'), '11 5555-1234');
       await persona.type(campo('Dirección'), 'Mitre 123');
-      await persona.type(campo('Día'), '2026-12-28');
+      await persona.type(campo('Día'), '28122026');
       await persona.type(campo('Hora'), '10:30');
       await persona.type(campo('Presupuesto'), '15.000');
       await agregarProducto(persona, 'cil', /Cilindro/);
@@ -319,7 +319,7 @@ describe('Trabajo', () => {
       expect(campo('Cliente')).toHaveValue('Ana Pérez');
       expect(campo('Teléfono')).toHaveValue('11 5555-1234');
       expect(campo('Dirección')).toHaveValue('Mitre 123');
-      expect(campo('Día')).toHaveValue('2026-12-28');
+      expect(campo('Día')).toHaveValue('28/12/2026');
       expect(campo('Hora')).toHaveValue('10:30');
       expect(campo('Presupuesto')).toHaveValue('15000,5');
       expect(campo('Cantidad de Cilindro')).toHaveValue('2');

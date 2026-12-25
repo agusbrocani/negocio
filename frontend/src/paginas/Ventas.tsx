@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, mensajeDe, useDatos } from '../api';
 import { useAvisar } from '../avisos';
+import { CampoFecha } from '../componentes/CampoFecha';
 import { AvisoError, Cargando, ErrorCarga, Modal } from '../componentes/comunes';
 import { hoyISO, plata } from '../formato';
 import { MEDIOS, type Medio } from '../tipos';
@@ -76,10 +77,7 @@ export function Ventas() {
     <>
       <div className="encabezado">
         <h1>Ventas del día</h1>
-        <label className="campo" style={{ flex: '0 0 220px' }}>
-          <span className="rotulo">Día</span>
-          <input className="control" type="date" value={dia} max={hoy} onChange={(e) => setDia(e.target.value)} />
-        </label>
+        <CampoFecha etiqueta="Día" valor={dia} max={hoy} alCambiar={setDia} style={{ flex: '0 0 240px' }} />
       </div>
 
       {datos.error && <ErrorCarga mensaje={datos.error} reintentar={datos.recargar} />}

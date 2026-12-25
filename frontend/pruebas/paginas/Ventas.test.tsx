@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { hoyISO } from '../../src/formato';
+import { hoyISO, isoATexto, sumarDias } from '../../src/formato';
 import { Ventas } from '../../src/paginas/Ventas';
 import { apiFalsa, enEspera, type Manejador } from '../ayuda/api-falsa';
 import { avisos } from '../ayuda/datos-ventas';
@@ -93,8 +93,7 @@ describe('Ventas del día', () => {
 
     expect(screen.getByText('Cargando…')).toBeInTheDocument();
     expect(diasPedidos()).toEqual([HOY]);
-    expect(screen.getByLabelText('Día')).toHaveValue(HOY);
-    expect(screen.getByLabelText('Día')).toHaveAttribute('max', HOY);
+    expect(screen.getByLabelText('Día')).toHaveValue(isoATexto(HOY));
 
     respuesta.soltar();
 
@@ -169,9 +168,14 @@ describe('Ventas del día', () => {
     await abrir((p) => ({ datos: p.params.get('dia') === VIEJO ? { ...DIA_VACIO, dia: VIEJO } : DIA_CON_TODO }));
     await screen.findByText('10:42');
 
-    fireEvent.change(screen.getByLabelText('Día'), { target: { value: VIEJO } });
+    fireEvent.change(screen.getByLabelText('Día'), { target: { value: '10/03/2025' } });
 
     expect(await screen.findByText('No hay ventas este día.')).toBeInTheDocument();
+    expect(diasPedidos()).toEqual([HOY, VIEJO]);
+
+    // Un día posterior a hoy no se acepta.
+    fireEvent.change(screen.getByLabelText('Día'), { target: { value: isoATexto(sumarDias(HOY, 1)) } });
+    expect(screen.getByLabelText('Día')).toHaveAttribute('aria-invalid', 'true');
     expect(diasPedidos()).toEqual([HOY, VIEJO]);
 
     fireEvent.change(screen.getByLabelText('Día'), { target: { value: '' } });
