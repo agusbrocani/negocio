@@ -108,6 +108,9 @@ docker-compose.pruebas.yml  el entorno aparte para las pruebas
 backend/                    API en Node + Express, con PostgreSQL
   migraciones/              estructura de la base (se aplica sola al arrancar)
   src/rutas/                una ruta por área: ventas, trabajos, órdenes, artículos…
+  src/controladores/        una operación por caso de uso, en trabajos y órdenes
+  src/dominio/              las clases con las reglas de trabajos y órdenes
+  src/repositorios/         traen esas clases de la base y las guardan
   pruebas/                  pruebas de la API
 frontend/                   web en React, compilada con Vite y servida con nginx
   src/paginas/              una pantalla por archivo
@@ -169,7 +172,7 @@ Hay tres tipos. Todas usan un entorno aparte (`docker-compose.pruebas.yml`), con
 
 | Qué prueban | Dónde | Con qué | Cantidad |
 |---|---|---|---|
-| La API: cada ruta, regla y error, contra una base PostgreSQL de verdad | `backend/pruebas/` | Vitest | 361 |
+| La API: cada ruta, regla y error, contra una base PostgreSQL de verdad, y las clases del dominio | `backend/pruebas/` | Vitest | 409 |
 | La web: cada pantalla y componente, con la API simulada | `frontend/pruebas/` | Vitest, Testing Library y jsdom | 745 |
 | La app entera, de punta a punta, en Chromium, Firefox y WebKit (el motor de Safari) | `e2e/pruebas/` | Playwright | 75 en cada navegador (225 en total) |
 
